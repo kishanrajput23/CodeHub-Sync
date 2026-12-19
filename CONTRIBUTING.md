@@ -40,6 +40,7 @@ background.js           # Service worker — GitHub API calls, README generation
 popup.html/js/css        # Extension popup UI — settings, stats
 manifest.json           # Manifest V3 config — permissions, content script registration
 content/
+  channel.js             # Isolated world — private bridge ↔ content-script channel (see below)
   inject-bridge.js      # MAIN world — intercepts LeetCode GraphQL/REST calls
   leetcode.js            # Isolated world — forwards LeetCode payload to background.js
   gfg-bridge.js          # MAIN world — intercepts GFG XHR/fetch, scrapes DOM
@@ -51,9 +52,15 @@ content/
 Each platform follows the same **two-script pattern**:
 - A `*-bridge.js` script runs in the page's own JS context (`world: "MAIN"`) to intercept network
   calls before they leave the browser. It has no access to `chrome.runtime`.
-- A paired isolated-world script (`leetcode.js`, `gfg.js`, `hackerrank.js`) listens for
-  `window.postMessage` from the bridge and forwards a clean payload to `background.js` via
+- A paired isolated-world script (`leetcode.js`, `gfg.js`, `hackerrank.js`) receives messages
+  from the bridge over a private channel and forwards a clean payload to `background.js` via
   `chrome.runtime.sendMessage`.
+
+> **Do not use `window.postMessage` between the bridge and the content script.** Any script on the
+> page (ads, analytics) can read and forge those messages, which would let it commit arbitrary files
+> to the user's repo. Both sides instead share a detached `<codehub-channel>` DOM node that is set up
+> at `document_start`, before page scripts run (`content/channel.js` and the top of each bridge).
+> `background.js` also rejects pushes that don't come from the matching platform's site.
 
 `background.js` is the only place that talks to the GitHub REST API — it decides the folder
 structure, builds READMEs, handles duplicate detection, and commits files.

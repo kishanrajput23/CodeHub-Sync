@@ -1,14 +1,11 @@
 // Isolated-world bridge: receives HR_SUBMISSION from hr-bridge and forwards to background.
-window.addEventListener("message", (e) => {
-  if (e.source !== window) return;
-  const d = e.data;
-
-  if (d?.__codehub === "HR_SUBMISSION_PENDING") {
+openCodehubChannel("hr", (d) => {
+  if (d.__codehub === "HR_SUBMISSION_PENDING") {
     showToast("⏳ Submission detected, waiting for result…");
     return;
   }
 
-  if (d?.__codehub === "HR_SUBMISSION") {
+  if (d.__codehub === "HR_SUBMISSION") {
     if (!d.code) {
       showToast("⚠️ CodeHub Sync: Could not capture code — try submitting again.", true);
       return;

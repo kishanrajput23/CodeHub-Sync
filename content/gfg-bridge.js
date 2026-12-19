@@ -3,6 +3,16 @@
   document.documentElement.setAttribute("data-codehub-gfg", "active");
   console.log("[CodeHub GFG] bridge loaded");
 
+  // Private channel to content/gfg.js (see content/channel.js); originals captured before page scripts run.
+  const send = (() => {
+    const CE = CustomEvent, stringify = JSON.stringify, dispatch = EventTarget.prototype.dispatchEvent;
+    const root = document.documentElement;
+    let node = root.querySelector(':scope > codehub-channel[data-name="gfg"]');
+    if (node) node.remove();
+    else { node = document.createElement("codehub-channel"); node.dataset.name = "gfg"; root.appendChild(node); }
+    return (msg) => dispatch.call(node, new CE("codehub-msg", { detail: stringify(msg) }));
+  })();
+
   const origFetch = window.fetch.bind(window);
   const origOpen  = XMLHttpRequest.prototype.open;
   const origSend  = XMLHttpRequest.prototype.send;
@@ -174,28 +184,25 @@
     lastDispatchKey = key;
     lastDispatchAt  = Date.now();
 
-    window.postMessage({ __codehub: "GFG_SUBMISSION_PENDING" }, "*");
+    send({ __codehub: "GFG_SUBMISSION_PENDING" });
     const lang = getLang();
     const url  = window.location.href;
     const meta = (await fetchProblemMeta(getApiSlug())) || {};
     const topics = meta.topics?.length ? meta.topics : getTopics();
     const diff   = meta.difficulty || getDifficulty();
     console.log("[CodeHub GFG] dispatch — difficulty:", diff, "| topics:", topics);
-    window.postMessage(
-      {
-        __codehub: "GFG_SUBMISSION",
-        slug,
-        title:       meta.title || getTitle(),
-        lang,
-        code,
-        url,
-        topics,
-        difficulty:  diff,
-        description: meta.description || getProblemDescription(),
-        complexity:  meta.complexity || getExpectedComplexity(),
-      },
-      "*"
-    );
+    send({
+      __codehub: "GFG_SUBMISSION",
+      slug,
+      title:       meta.title || getTitle(),
+      lang,
+      code,
+      url,
+      topics,
+      difficulty:  diff,
+      description: meta.description || getProblemDescription(),
+      complexity:  meta.complexity || getExpectedComplexity(),
+    });
   }
 
   function isAccepted(data) {

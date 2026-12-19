@@ -3,15 +3,6 @@
 // content/inject-bridge.js posts from the page context, then forwards a
 // clean payload to the background service worker.
 
-// Fallback: inject fetch-interceptor via <script> tag in case world:"MAIN" is blocked by CSP.
-// The guard inside inject-bridge.js prevents it from running twice.
-(function injectBridge() {
-  if (document.documentElement.getAttribute("data-codehub-bridge") === "active") return;
-  const s = document.createElement("script");
-  s.src = chrome.runtime.getURL("content/inject-bridge.js");
-  document.documentElement.appendChild(s);
-})();
-
 const LANG_MAP = {
   cpp: "cpp",
   java: "java",
@@ -38,18 +29,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
 });
 
-window.addEventListener("message", (event) => {
-  if (event.source !== window) return;
-  const msg = event.data;
-  if (!msg || msg.source !== "codehub-sync") return;
-
+openCodehubChannel("lc", (msg) => {
   if (msg.type === "SUBMISSION_PENDING") {
     showToast("⏳ Submission detected, waiting for result…");
     return;
   }
 
   if (msg.type === "SUBMISSION_ACCEPTED") {
-    const d = msg.data;
+    const d = msg.data || {};
     if (!d.code) {
       showToast("⚠️ CodeHub Sync: Could not capture code — try submitting again", true);
       return;

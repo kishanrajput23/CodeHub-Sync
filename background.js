@@ -359,6 +359,9 @@ async function getFile(owner, repo, branch, filePath) {
 
 // Create or update a file. Pass sha to update an existing one.
 async function upsertFile(owner, repo, branch, filePath, content, message, sha) {
+  if (filePath.split("/").some((seg) => seg === "" || seg === "." || seg === "..")) {
+    throw new Error(`Refusing unsafe repository path: ${filePath}`);
+  }
   const reqBody = { message, content: b64EncodeUnicode(content), branch };
   if (sha) reqBody.sha = sha;
   for (let attempt = 0; ; attempt++) {
@@ -591,8 +594,33 @@ function enqueuePush(payload) {
   return run;
 }
 
+const PLATFORM_HOSTS = {
+  LeetCode:      "leetcode.com",
+  GeeksforGeeks: "www.geeksforgeeks.org",
+  HackerRank:    "www.hackerrank.com",
+};
+const MAX_CODE_BYTES = 512 * 1024;
+
+// Only accept pushes from our own content script on the matching platform's site.
+function validatePush(payload, sender) {
+  if (sender?.id !== chrome.runtime.id) return "Rejected: unknown sender.";
+  const host = PLATFORM_HOSTS[payload?.platform];
+  let senderHost = "";
+  try { senderHost = new URL(sender.url || sender.tab?.url || "").hostname; } catch (_) {}
+  if (!host || senderHost !== host) return "Rejected: submission did not come from the platform's site.";
+  if (typeof payload.code !== "string" || !payload.code.trim()) return "Rejected: empty code.";
+  if (new TextEncoder().encode(payload.code).length > MAX_CODE_BYTES) return "Rejected: code exceeds 512 KB.";
+  if (typeof payload.problemSlug !== "string" || !payload.problemSlug.trim()) return "Rejected: missing problem slug.";
+  return null;
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "PUSH_SOLUTION") {
+    const invalid = validatePush(message.payload, sender);
+    if (invalid) {
+      sendResponse({ ok: false, error: invalid });
+      return;
+    }
     enqueuePush(message.payload)
       .then((result) => sendResponse(result))
       .catch((err) => sendResponse({ ok: false, error: String(err.message || err) }));

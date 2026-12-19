@@ -6,11 +6,8 @@ const GFG_LANG_MAP = {
   "JavaScript": "javascript", "Go": "go", "Rust": "rust",
 };
 
-window.addEventListener("message", (e) => {
-  if (e.source !== window) return;
-  const d = e.data;
-
-  if (d?.__codehub === "GFG_SUBMISSION_PENDING") {
+openCodehubChannel("gfg", (d) => {
+  if (d.__codehub === "GFG_SUBMISSION_PENDING") {
     showToast("⏳ Submission detected, waiting for results…");
     return;
   }

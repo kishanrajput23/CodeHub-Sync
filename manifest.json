@@ -3,6 +3,7 @@
   "name": "CodeHub Sync",
   "version": "1.0.0",
   "description": "Auto-syncs accepted submissions from LeetCode, GfG and HackerRank to your GitHub repo.",
+  "minimum_chrome_version": "111",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -31,7 +32,7 @@
     },
     {
       "matches": ["https://leetcode.com/*"],
-      "js": ["content/leetcode.js"],
+      "js": ["content/channel.js", "content/leetcode.js"],
       "run_at": "document_start"
     },
     {
@@ -42,8 +43,8 @@
     },
     {
       "matches": ["https://www.geeksforgeeks.org/*"],
-      "js": ["content/gfg.js"],
-      "run_at": "document_idle"
+      "js": ["content/channel.js", "content/gfg.js"],
+      "run_at": "document_start"
     },
     {
       "matches": ["https://www.hackerrank.com/*"],
@@ -53,22 +54,8 @@
     },
     {
       "matches": ["https://www.hackerrank.com/*"],
-      "js": ["content/hackerrank.js"],
-      "run_at": "document_idle"
-    }
-  ],
-  "web_accessible_resources": [
-    {
-      "resources": ["content/inject-bridge.js"],
-      "matches": ["https://leetcode.com/*"]
-    },
-    {
-      "resources": ["content/gfg-bridge.js"],
-      "matches": ["https://www.geeksforgeeks.org/*"]
-    },
-    {
-      "resources": ["content/hr-bridge.js"],
-      "matches": ["https://www.hackerrank.com/*"]
+      "js": ["content/channel.js", "content/hackerrank.js"],
+      "run_at": "document_start"
     }
   ]
 }

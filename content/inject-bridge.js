@@ -8,6 +8,16 @@
   if (window.__codehubBridgeInstalled) return;
   window.__codehubBridgeInstalled = true;
 
+  // Private channel to content/leetcode.js (see content/channel.js); originals captured before page scripts run.
+  const send = (() => {
+    const CE = CustomEvent, stringify = JSON.stringify, dispatch = EventTarget.prototype.dispatchEvent;
+    const root = document.documentElement;
+    let node = root.querySelector(':scope > codehub-channel[data-name="lc"]');
+    if (node) node.remove();
+    else { node = document.createElement("codehub-channel"); node.dataset.name = "lc"; root.appendChild(node); }
+    return (msg) => dispatch.call(node, new CE("codehub-msg", { detail: stringify(msg) }));
+  })();
+
   const originalFetch = window.fetch;
   const pending = new Map();
   const PENDING_TTL_MS = 5 * 60 * 1000;
@@ -165,7 +175,7 @@
               slug: extractSlug(parsed, url),
               at: Date.now(),
             });
-            window.postMessage({ source: "codehub-sync", type: "SUBMISSION_PENDING" }, "*");
+            send({ type: "SUBMISSION_PENDING" });
           }
         }
 
@@ -248,8 +258,7 @@
         const slug = fallback?.slug || currentSlug;
         const meta = questionMeta.get(slug) || {};
 
-        window.postMessage({
-          source: "codehub-sync",
+        send({
           type: "SUBMISSION_ACCEPTED",
           data: {
             code: code || fallback?.code || "",
@@ -266,7 +275,7 @@
             memoryDisplay,
             memoryPct,
           },
-        }, "*");
+        });
 
         if (verdictId) handled.add(verdictId);
         if (resolvedId) {

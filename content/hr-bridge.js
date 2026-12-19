@@ -4,6 +4,16 @@
   if (window.__codehubHRBridge) return;
   window.__codehubHRBridge = true;
 
+  // Private channel to content/hackerrank.js (see content/channel.js); originals captured before page scripts run.
+  const send = (() => {
+    const CE = CustomEvent, stringify = JSON.stringify, dispatch = EventTarget.prototype.dispatchEvent;
+    const root = document.documentElement;
+    let node = root.querySelector(':scope > codehub-channel[data-name="hr"]');
+    if (node) node.remove();
+    else { node = document.createElement("codehub-channel"); node.dataset.name = "hr"; root.appendChild(node); }
+    return (msg) => dispatch.call(node, new CE("codehub-msg", { detail: stringify(msg) }));
+  })();
+
   // Trailing-slash and query-string safe; matches /master/ (practice) and contest slugs.
   const SUBMIT_RE = /\/rest\/contests\/([^/?#]+)\/challenges\/([^/?#]+)\/submissions\/?(?:[?#]|$)/;
 
@@ -46,7 +56,7 @@
           const data = JSON.parse(this.responseText);
           const id   = extractId(data);
           if (id) {
-            window.postMessage({ __codehub: "HR_SUBMISSION_PENDING" }, "*");
+            send({ __codehub: "HR_SUBMISSION_PENDING" });
             pollResult(contestSlug, challengeSlug, id, code, language);
           }
         } catch (_) {}
@@ -73,7 +83,7 @@
       response.clone().json().then(data => {
         const id = extractId(data);
         if (id) {
-          window.postMessage({ __codehub: "HR_SUBMISSION_PENDING" }, "*");
+          send({ __codehub: "HR_SUBMISSION_PENDING" });
           pollResult(contestSlug, challengeSlug, id, code, language);
         }
       }).catch(() => {});
@@ -124,7 +134,7 @@
   }
 
   function dispatch({ challengeSlug, contestSlug, code, language, meta }) {
-    window.postMessage({
+    send({
       __codehub:     "HR_SUBMISSION",
       challengeSlug,
       contestSlug,
@@ -142,7 +152,7 @@
       constraints:      meta?.constraints       || "",
       outputFormat:     meta?.output_format     || "",
       problemUrl:    `https://www.hackerrank.com/challenges/${challengeSlug}/problem`,
-    }, "*");
+    });
   }
 
   const sleep = ms => new Promise(r => setTimeout(r, ms));
