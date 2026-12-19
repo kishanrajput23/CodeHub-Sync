@@ -1,7 +1,6 @@
 (function () {
   if (document.documentElement.getAttribute("data-codehub-gfg")) return;
   document.documentElement.setAttribute("data-codehub-gfg", "active");
-  console.log("[CodeHub GFG] bridge loaded");
 
   // Private channel to content/gfg.js (see content/channel.js); originals captured before page scripts run.
   const send = (() => {
@@ -16,6 +15,27 @@
   const origFetch = window.fetch.bind(window);
   const origOpen  = XMLHttpRequest.prototype.open;
   const origSend  = XMLHttpRequest.prototype.send;
+  const FD = FormData, USP = URLSearchParams;
+
+  // GFG's Submit button POSTs { request_type: "solutionCheck", userCode, language } here.
+  const SUBMIT_RE = /\/problems\/[^/?#]+\/submit\/compile\/?(?:[?#]|$)/;
+  let lastSubmission = null;
+
+  function readSubmitBody(body) {
+    try {
+      let get;
+      if (body instanceof FD || body instanceof USP) get = (k) => body.get(k);
+      else if (typeof body === "string") {
+        try { const o = JSON.parse(body); get = (k) => o?.[k]; }
+        catch (_) { const p = new USP(body); get = (k) => p.get(k); }
+      } else if (body && typeof body === "object") get = (k) => body[k];
+      else return null;
+      if (get("request_type") !== "solutionCheck") return null;
+      const code = get("userCode");
+      if (typeof code !== "string" || !code) return null;
+      return { code, language: String(get("language") || ""), at: Date.now() };
+    } catch (_) { return null; }
+  }
 
   function getSlug() {
     const m = location.pathname.match(/\/problems\/([^/?#]+)/);
@@ -176,7 +196,9 @@
   let lastDispatchAt  = 0;
 
   async function dispatch() {
-    const code = getCode();
+    // Prefer what was actually submitted; the editor may have changed since the Submit click.
+    const fresh = lastSubmission && Date.now() - lastSubmission.at < 5 * 60 * 1000 ? lastSubmission : null;
+    const code = fresh?.code || getCode();
     if (!code || code.length < 5) return;
     const slug = getSlug();
     const key = `${slug}\n${code}`;
@@ -185,7 +207,7 @@
     lastDispatchAt  = Date.now();
 
     send({ __codehub: "GFG_SUBMISSION_PENDING" });
-    const lang = getLang();
+    const lang = fresh?.language || getLang();
     const url  = window.location.href;
     const meta = (await fetchProblemMeta(getApiSlug())) || {};
     const topics = meta.topics?.length ? meta.topics : getTopics();
@@ -213,13 +235,18 @@
     return v === "correct" || v === "accepted";
   }
 
-  // Log every fetch on GFG so we can find the real submit URL
   // Match geeksforgeeks.org only in the path/domain, not in encoded query params (analytics URLs)
   const GFG_RE = /^https?:\/\/[^?#]*geeksforgeeks\.org/i;
 
   window.fetch = async function (...args) {
     const url = (typeof args[0] === "string" ? args[0] : args[0]?.url) || "";
-    if (GFG_RE.test(url)) console.log("[CodeHub GFG] fetch →", url);
+    if (SUBMIT_RE.test(url)) {
+      let body = args[1]?.body;
+      if (body == null && args[0] instanceof Request) {
+        try { body = await args[0].clone().text(); } catch (_) {}
+      }
+      lastSubmission = readSubmitBody(body) || lastSubmission;
+    }
     const res = await origFetch(...args);
     if (GFG_RE.test(url)) {
       res.clone().json().then(d => { if (isAccepted(d)) dispatch(); }).catch(() => {});
@@ -227,13 +254,16 @@
     return res;
   };
 
-  // Intercept XHR (older GFG code paths)
+  // Intercept XHR (GFG's axios-based code paths)
   XMLHttpRequest.prototype.open = function (method, url, ...rest) {
-    this._chUrl = url;
-    if (GFG_RE.test(url)) console.log("[CodeHub GFG] XHR →", url);
+    this._chUrl = String(url);
+    this._chMethod = String(method).toUpperCase();
     return origOpen.call(this, method, url, ...rest);
   };
   XMLHttpRequest.prototype.send = function (...args) {
+    if (this._chMethod === "POST" && SUBMIT_RE.test(this._chUrl || "")) {
+      lastSubmission = readSubmitBody(args[0]) || lastSubmission;
+    }
     if (GFG_RE.test(this._chUrl || "")) {
       this.addEventListener("load", () => {
         try {
