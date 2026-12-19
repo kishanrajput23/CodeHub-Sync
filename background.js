@@ -361,15 +361,20 @@ async function getFile(owner, repo, branch, filePath) {
 async function upsertFile(owner, repo, branch, filePath, content, message, sha) {
   const reqBody = { message, content: b64EncodeUnicode(content), branch };
   if (sha) reqBody.sha = sha;
-  const res = await ghFetch(
-    `/repos/${owner}/${repo}/contents/${encodePath(filePath)}`,
-    { method: "PUT", body: JSON.stringify(reqBody) }
-  );
-  if (!res.ok) {
+  for (let attempt = 0; ; attempt++) {
+    const res = await ghFetch(
+      `/repos/${owner}/${repo}/contents/${encodePath(filePath)}`,
+      { method: "PUT", body: JSON.stringify(reqBody) }
+    );
+    if (res.ok) return res.json();
+    // GitHub occasionally returns transient 5xx with an empty body; those are safe to retry.
+    if (res.status >= 500 && attempt < 2) {
+      await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+      continue;
+    }
     const txt = await res.text();
-    throw new Error(`UPSERT_FILE_FAILED_${res.status}: ${txt}`);
+    throw new Error(`UPSERT_FILE_FAILED_${res.status}: ${txt || res.statusText}`);
   }
-  return res.json();
 }
 
 // Create a brand-new file (no sha — will fail if it already exists, which we want for solutions).
@@ -578,9 +583,17 @@ async function pushSolution(payload) {
   return pushSolutionLeetCode(payload);
 }
 
+// Pushes run one at a time so concurrent submissions can't race on file numbering or the main README.
+let pushQueue = Promise.resolve();
+function enqueuePush(payload) {
+  const run = pushQueue.then(() => pushSolution(payload));
+  pushQueue = run.catch(() => {});
+  return run;
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "PUSH_SOLUTION") {
-    pushSolution(message.payload)
+    enqueuePush(message.payload)
       .then((result) => sendResponse(result))
       .catch((err) => sendResponse({ ok: false, error: String(err.message || err) }));
     return true; // keep the message channel open for the async response

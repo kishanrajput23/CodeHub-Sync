@@ -10,6 +10,8 @@
 
   const originalFetch = window.fetch;
   const pending = new Map();
+  const PENDING_TTL_MS = 5 * 60 * 1000;
+  const handled = new Set();
   const questionMeta = new Map();
 
   // LeetCode serves initial question data via SSR (no network call), so we must fetch it ourselves.
@@ -161,13 +163,20 @@
               code: extractCode(parsed),
               lang: extractLang(parsed),
               slug: extractSlug(parsed, url),
+              at: Date.now(),
             });
             window.postMessage({ source: "codehub-sync", type: "SUBMISSION_PENDING" }, "*");
           }
         }
 
+        for (const [id, p] of pending) {
+          if (Date.now() - p.at > PENDING_TTL_MS) pending.delete(id);
+        }
+
         // ── Detect acceptance in ANY response while submissions are pending ──
         if (pending.size === 0) return;
+        // "Run" checks also report status_code 10 but use non-numeric ids (runcode_...).
+        if (/runcode|interpret/i.test(url)) return;
 
         let accepted = false;
         let resolvedId = null;
@@ -179,6 +188,12 @@
         let memoryPct = null;
 
         // Pattern A: REST check { status_code: 10 }
+        if (data.state === "SUCCESS" && data.status_code !== 10) {
+          // Final non-accepted verdict — drop it so it can't block later matches.
+          const m = url.match(/\/(?:submissions\/detail\/|submission\/)(\d+)/);
+          if (m) pending.delete(m[1]);
+          return;
+        }
         if (data.status_code === 10) {
           const m = url.match(/\/(?:submissions\/detail\/|submission\/)(\d+)/);
           resolvedId = m ? m[1] : null;
@@ -216,11 +231,21 @@
         }
 
         if (!accepted) return;
+        // Already synced (e.g. LeetCode re-fetching details of an old submission).
+        if (resolvedId && handled.has(resolvedId)) return;
+        const verdictId = resolvedId;
 
-        const info = resolvedId ? pending.get(resolvedId) : null;
-        // Fallback: if only one submission is pending, use it regardless of ID
-        const fallback = info || (pending.size === 1 ? [...pending.values()][0] : null);
-        const slug = fallback?.slug || slugFromUrl(document.location.href);
+        const currentSlug = slugFromUrl(document.location.href);
+        let info = resolvedId ? pending.get(resolvedId) : null;
+        if (!info) {
+          // ID couldn't be matched: take the newest pending submission for this problem.
+          const candidates = [...pending.entries()]
+            .filter(([, p]) => !currentSlug || p.slug === currentSlug)
+            .sort((a, b) => b[1].at - a[1].at);
+          if (candidates.length) [resolvedId, info] = candidates[0];
+        }
+        const fallback = info;
+        const slug = fallback?.slug || currentSlug;
         const meta = questionMeta.get(slug) || {};
 
         window.postMessage({
@@ -243,8 +268,11 @@
           },
         }, "*");
 
-        if (resolvedId) pending.delete(resolvedId);
-        else pending.clear();
+        if (verdictId) handled.add(verdictId);
+        if (resolvedId) {
+          pending.delete(resolvedId);
+          handled.add(resolvedId);
+        }
       }).catch(() => {});
 
     } catch (e) {
