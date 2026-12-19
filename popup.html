@@ -20,6 +20,16 @@
     <div class="stat"><span id="stat-hr">0</span><label>HackerRank</label></div>
   </section>
 
+  <section class="syncs">
+    <div id="failed-section" hidden>
+      <h2 class="section-title section-title-error">Needs attention</h2>
+      <ul id="failed-list" class="sync-list"></ul>
+    </div>
+    <h2 class="section-title">Recent syncs</h2>
+    <ul id="history-list" class="sync-list"></ul>
+    <p id="history-empty" class="sync-empty">No syncs yet — submit an accepted solution.</p>
+  </section>
+
   <form id="settings-form">
     <label>GitHub Token <span class="hint-inline">(shared across all platforms)</span>
       <input type="password" id="githubToken" placeholder="ghp_xxx..." autocomplete="off" />
@@ -50,7 +60,7 @@
   </form>
 
   <footer class="footer">
-    Token needs <code>Contents: Read and write</code> on your solution repos — stored only in your browser,
+    Token needs <code>Contents: Read and write</code> on your solution repos — stored only on this device,
     and only ever sent to <code>api.github.com</code>.
   </footer>
 

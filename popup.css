@@ -97,6 +97,77 @@ body {
   letter-spacing: 0.5px;
 }
 
+/* ── Recent syncs ───────────────────────────────────────── */
+.syncs {
+  padding: 10px 16px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.section-title {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.section-title-error { color: var(--red); }
+
+#failed-section { margin-bottom: 10px; }
+
+.sync-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sync-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+
+#failed-list .sync-row { border-color: rgba(248, 81, 73, 0.45); }
+
+.sync-main { flex: 1; min-width: 0; }
+
+.sync-title,
+.sync-meta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sync-title { font-size: 12px; color: var(--text); }
+.sync-meta  { font-size: 10px; color: var(--text-muted); margin-top: 1px; }
+
+.sync-actions { display: flex; gap: 4px; flex-shrink: 0; }
+
+.sync-btn {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--blue);
+  cursor: pointer;
+}
+
+.sync-btn:hover { border-color: var(--blue); }
+.sync-btn:disabled { opacity: 0.6; cursor: default; }
+
+.sync-empty {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
 /* ── Form ───────────────────────────────────────────────── */
 form {
   padding: 12px 16px 14px;

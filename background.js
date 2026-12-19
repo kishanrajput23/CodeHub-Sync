@@ -7,10 +7,21 @@ const GITHUB_API = "https://api.github.com";
 // ---------- settings ----------
 const PLATFORM_PREFIX = { LeetCode: "lc", GeeksforGeeks: "gfg", HackerRank: "hr" };
 
+// The token lives in storage.local (this device only); older versions kept it in storage.sync.
+async function getToken() {
+  const { githubToken } = await chrome.storage.local.get(["githubToken"]);
+  if (githubToken) return githubToken;
+  const legacy = (await chrome.storage.sync.get(["githubToken"])).githubToken;
+  if (legacy) {
+    await chrome.storage.local.set({ githubToken: legacy });
+    await chrome.storage.sync.remove("githubToken");
+  }
+  return legacy || "";
+}
+
 async function getSettings(platform) {
   const prefix = PLATFORM_PREFIX[platform];
   const s = await chrome.storage.sync.get([
-    "githubToken",
     // New per-platform keys
     ...(prefix ? [`${prefix}_owner`, `${prefix}_repo`, `${prefix}_branch`] : []),
     // Legacy LeetCode-only keys for backward compatibility
@@ -19,7 +30,7 @@ async function getSettings(platform) {
   const owner  = (prefix ? s[`${prefix}_owner`]  : "") || (prefix === "lc" ? s.githubOwner  : "") || "";
   const repo   = (prefix ? s[`${prefix}_repo`]   : "") || (prefix === "lc" ? s.githubRepo   : "") || "";
   const branch = (prefix ? s[`${prefix}_branch`] : "") || (prefix === "lc" ? s.githubBranch : "") || "main";
-  return { token: s.githubToken || "", owner, repo, branch };
+  return { token: await getToken(), owner, repo, branch };
 }
 
 function b64EncodeUnicode(str) {
@@ -574,11 +585,125 @@ async function pushSolution(payload) {
 
 // Pushes run one at a time so concurrent submissions can't race on file numbering or the main README.
 let pushQueue = Promise.resolve();
-function enqueuePush(payload) {
-  const run = pushQueue.then(() => pushSolution(payload));
+function enqueue(job) {
+  const run = pushQueue.then(job);
   pushQueue = run.catch(() => {});
   return run;
 }
+
+// ---------- sync history & failed-push queue ----------
+const HISTORY_LIMIT = 20;
+const FAILED_LIMIT = 10;
+
+function describe(payload) {
+  return { platform: payload.platform, title: payload.problemTitle || payload.problemSlug || "Untitled" };
+}
+
+async function updateBadge() {
+  const { failedPushes = [] } = await chrome.storage.local.get(["failedPushes"]);
+  await chrome.action.setBadgeBackgroundColor({ color: "#d1242f" });
+  await chrome.action.setBadgeText({ text: failedPushes.length ? String(failedPushes.length) : "" });
+}
+
+async function recordResult(payload, result) {
+  const { syncHistory = [] } = await chrome.storage.local.get(["syncHistory"]);
+  const status = !result.ok ? "failed" : result.skipped ? "skipped" : "pushed";
+  syncHistory.unshift({
+    at: Date.now(), ...describe(payload), status,
+    filePath: result.filePath || "", message: result.error || result.reason || "",
+  });
+  await chrome.storage.local.set({ syncHistory: syncHistory.slice(0, HISTORY_LIMIT) });
+}
+
+// Keeps the full payload so the user can retry from the popup (e.g. after fixing settings or the network).
+async function saveFailed(payload, error) {
+  const { failedPushes = [] } = await chrome.storage.local.get(["failedPushes"]);
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  failedPushes.unshift({ id, at: Date.now(), ...describe(payload), error, payload });
+  await chrome.storage.local.set({ failedPushes: failedPushes.slice(0, FAILED_LIMIT) });
+  await updateBadge();
+}
+
+async function removeFailed(id) {
+  const { failedPushes = [] } = await chrome.storage.local.get(["failedPushes"]);
+  await chrome.storage.local.set({ failedPushes: failedPushes.filter((f) => f.id !== id) });
+  await updateBadge();
+}
+
+async function runPush(payload) {
+  let result;
+  try {
+    result = await pushSolution(payload);
+  } catch (err) {
+    result = { ok: false, error: String(err.message || err) };
+  }
+  await recordResult(payload, result);
+  return result;
+}
+
+function enqueuePush(payload) {
+  return enqueue(async () => {
+    const result = await runPush(payload);
+    if (!result.ok) {
+      await saveFailed(payload, result.error);
+      result.retryable = true;
+    }
+    return result;
+  });
+}
+
+function retryFailed(id) {
+  return enqueue(async () => {
+    const { failedPushes = [] } = await chrome.storage.local.get(["failedPushes"]);
+    const entry = failedPushes.find((f) => f.id === id);
+    if (!entry) return { ok: false, error: "This failed sync no longer exists." };
+    const result = await runPush(entry.payload);
+    if (result.ok) {
+      await removeFailed(id);
+    } else {
+      entry.error = result.error;
+      entry.at = Date.now();
+      await chrome.storage.local.set({ failedPushes });
+    }
+    return result;
+  });
+}
+
+// ---------- update notice ----------
+// Tabs opened before an install/update still run the old (or no) content scripts until reloaded.
+// Show a notice there instead of re-injecting, since a late injection can't set up the private
+// channel before the page's own scripts run.
+function showReloadNotice() {
+  if (document.getElementById("codehub-reload-notice")) return;
+  const bar = document.createElement("div");
+  bar.id = "codehub-reload-notice";
+  bar.style.cssText = "position:fixed;bottom:20px;right:20px;z-index:2147483647;display:flex;gap:10px;align-items:center;" +
+    "background:#1f2328;color:#fff;padding:10px 14px;border-radius:8px;font:13px system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.3)";
+  const text = document.createElement("span");
+  text.textContent = "CodeHub Sync was updated — refresh this tab to keep syncing.";
+  const refresh = document.createElement("button");
+  refresh.textContent = "Refresh";
+  refresh.style.cssText = "background:#1a7f37;color:#fff;border:0;border-radius:6px;padding:5px 10px;cursor:pointer;font:inherit";
+  refresh.onclick = () => location.reload();
+  const close = document.createElement("button");
+  close.textContent = "✕";
+  close.setAttribute("aria-label", "Dismiss");
+  close.style.cssText = "background:none;color:#fff;border:0;cursor:pointer;font:inherit";
+  close.onclick = () => bar.remove();
+  bar.append(text, refresh, close);
+  document.body.appendChild(bar);
+}
+
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  if (reason !== "install" && reason !== "update") return;
+  const urls = Object.values(PLATFORM_HOSTS).map((h) => `https://${h}/*`);
+  const tabs = await chrome.tabs.query({ url: urls });
+  for (const tab of tabs) {
+    chrome.scripting.executeScript({ target: { tabId: tab.id }, func: showReloadNotice }).catch(() => {});
+  }
+});
+
+chrome.runtime.onStartup.addListener(() => { updateBadge(); });
 
 const PLATFORM_HOSTS = {
   LeetCode:      "leetcode.com",
@@ -607,13 +732,28 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({ ok: false, error: invalid });
       return;
     }
-    enqueuePush(message.payload)
-      .then((result) => sendResponse(result))
-      .catch((err) => sendResponse({ ok: false, error: String(err.message || err) }));
+    enqueuePush(message.payload).then((result) => sendResponse(result));
     return true; // keep the message channel open for the async response
   }
+  // Popup-only messages: never accept them from content scripts running in web pages.
+  if (sender?.id !== chrome.runtime.id || sender.tab) return;
   if (message?.type === "GET_STATS") {
     chrome.storage.local.get(["stats"]).then((s) => sendResponse(s.stats || {}));
+    return true;
+  }
+  if (message?.type === "GET_SYNC_STATE") {
+    chrome.storage.local.get(["syncHistory", "failedPushes"]).then(({ syncHistory = [], failedPushes = [] }) => {
+      // Payloads (code, descriptions) stay in the background; the popup only needs the summary.
+      sendResponse({ history: syncHistory, failed: failedPushes.map(({ payload, ...rest }) => rest) });
+    });
+    return true;
+  }
+  if (message?.type === "RETRY_FAILED") {
+    retryFailed(message.id).then((result) => sendResponse(result));
+    return true;
+  }
+  if (message?.type === "DISMISS_FAILED") {
+    enqueue(() => removeFailed(message.id)).then(() => sendResponse({ ok: true }));
     return true;
   }
 });

@@ -38,7 +38,7 @@ openCodehubChannel("hr", (d) => {
           if (chrome.runtime.lastError) return;
           if (result?.ok && !result.skipped) showToast(`✅ Synced to GitHub: ${result.filePath}`);
           else if (result?.skipped)          showToast(`ℹ️ ${result.reason}`);
-          else if (result && !result.ok)     showToast(`⚠️ CodeHub Sync: ${result.error}`, true);
+          else if (result && !result.ok)     showToast(`⚠️ CodeHub Sync: ${result.error}${result.retryable ? " — you can retry from the extension popup." : ""}`, true);
         }
       );
     } catch (_) {}

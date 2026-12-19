@@ -50,14 +50,104 @@ function loadStats() {
   });
 }
 
+// ── Recent syncs & failed pushes ───────────────────────────────────────────────
+
+const STATUS_ICON = { pushed: "✅", skipped: "ℹ️", failed: "⚠️" };
+const SHORT_NAMES = { LeetCode: "LC", GeeksforGeeks: "GfG", HackerRank: "HR" };
+
+function timeAgo(ts) {
+  const s = Math.round((Date.now() - ts) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+
+function syncRow({ icon, platform, title, at, detail, actions = [] }) {
+  const li = document.createElement("li");
+  li.className = "sync-row";
+  const main = document.createElement("div");
+  main.className = "sync-main";
+  const head = document.createElement("div");
+  head.className = "sync-title";
+  head.textContent = `${icon} ${title}`;
+  head.title = title;
+  const meta = document.createElement("div");
+  meta.className = "sync-meta";
+  meta.textContent = `${SHORT_NAMES[platform] || platform} · ${timeAgo(at)}${detail ? ` · ${detail}` : ""}`;
+  meta.title = detail || "";
+  main.append(head, meta);
+  li.append(main);
+  if (actions.length) {
+    const box = document.createElement("div");
+    box.className = "sync-actions";
+    actions.forEach((a) => box.append(a));
+    li.append(box);
+  }
+  return li;
+}
+
+function actionButton(label, onClick) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "sync-btn";
+  b.textContent = label;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+function loadSyncState() {
+  chrome.runtime.sendMessage({ type: "GET_SYNC_STATE" }, (state) => {
+    if (chrome.runtime.lastError || !state) return;
+    const failedList = document.getElementById("failed-list");
+    const historyList = document.getElementById("history-list");
+    failedList.replaceChildren();
+    historyList.replaceChildren();
+
+    document.getElementById("failed-section").hidden = !state.failed.length;
+    state.failed.forEach((f) => {
+      const retry = actionButton("Retry", () => {
+        retry.disabled = true;
+        retry.textContent = "…";
+        chrome.runtime.sendMessage({ type: "RETRY_FAILED", id: f.id }, () => { loadSyncState(); loadStats(); });
+      });
+      const dismiss = actionButton("✕", () => {
+        chrome.runtime.sendMessage({ type: "DISMISS_FAILED", id: f.id }, () => loadSyncState());
+      });
+      dismiss.title = "Dismiss";
+      failedList.append(syncRow({ icon: STATUS_ICON.failed, ...f, detail: f.error, actions: [retry, dismiss] }));
+    });
+
+    document.getElementById("history-empty").hidden = state.history.length > 0;
+    state.history.slice(0, 5).forEach((h) => {
+      historyList.append(syncRow({
+        icon: STATUS_ICON[h.status] || "•", ...h,
+        detail: h.status === "pushed" ? h.filePath.split("/").pop() : h.message,
+      }));
+    });
+  });
+}
+
 // ── Settings load/save ────────────────────────────────────────────────────────
 
+// The token is kept on this device only; older versions stored it in storage.sync.
+async function loadToken() {
+  const { githubToken } = await chrome.storage.local.get(["githubToken"]);
+  if (githubToken) return githubToken;
+  const legacy = (await chrome.storage.sync.get(["githubToken"])).githubToken || "";
+  if (legacy) {
+    await chrome.storage.local.set({ githubToken: legacy });
+    await chrome.storage.sync.remove("githubToken");
+  }
+  return legacy;
+}
+
 async function loadSettings() {
-  const keys = ["githubToken", "githubOwner", "githubRepo", "githubBranch",
+  const keys = ["githubOwner", "githubRepo", "githubBranch",
     ...PLATFORMS.flatMap((p) => [`${p}_owner`, `${p}_repo`, `${p}_branch`])];
   const s = await chrome.storage.sync.get(keys);
 
-  document.getElementById("githubToken").value = s.githubToken || "";
+  document.getElementById("githubToken").value = await loadToken();
 
   // Migrate old single-platform keys → lc_*
   if (s.githubOwner && !s.lc_owner) {
@@ -108,13 +198,14 @@ document.querySelectorAll(".tab").forEach((btn) => {
 document.getElementById("settings-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   captureFields();
-  const values = { githubToken: document.getElementById("githubToken").value.trim() };
+  const values = {};
   PLATFORMS.forEach((p) => {
     values[`${p}_owner`]  = buffer[p]?.owner  || "";
     values[`${p}_repo`]   = buffer[p]?.repo   || "";
     values[`${p}_branch`] = buffer[p]?.branch || "main";
   });
   await chrome.storage.sync.set(values);
+  await chrome.storage.local.set({ githubToken: document.getElementById("githubToken").value.trim() });
   const status = document.getElementById("save-status");
   status.style.color = "#1a7f37";
   status.textContent = "Saved ✓";
@@ -163,4 +254,5 @@ document.getElementById("test-btn").addEventListener("click", async () => {
 checkTabStatus();
 loadSettings();
 loadStats();
+loadSyncState();
 
