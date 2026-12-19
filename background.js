@@ -113,21 +113,20 @@ function buildHRProblemReadme({ slug, title, difficulty, trackName, subdomainNam
   return md;
 }
 
-// Insert/update the problem entry in each topic section between the managed markers.
-function updateMainReadme(existing, folderName, topicTags, owner, repo, branch) {
-  const START = "<!---LeetCode Topics Start-->";
-  const END   = "<!---LeetCode Topics End-->";
-  // folderName may include a subfolder prefix (e.g. Solutions/0027-foo) — show only the problem name
-  const displayName = folderName.includes("/") ? folderName.split("/").pop() : folderName;
-  const ghUrl = `https://github.com/${owner}/${repo}/tree/${branch}/${folderName}`;
+// Insert the problem into each topic section of the repo's root README, between per-platform markers.
+function updateTopicIndex(existing, label, folderPath, topics, owner, repo, branch) {
+  const START = `<!---${label} Topics Start-->`;
+  const END   = `<!---${label} Topics End-->`;
+  const displayName = folderPath.split("/").pop();
+  const ghUrl = `https://github.com/${owner}/${repo}/tree/${encodePath(branch)}/${encodePath(folderPath)}`;
   const entry = `| [${displayName}](${ghUrl}) |`;
-  const tags  = topicTags?.length ? topicTags : ["Uncategorized"];
+  const tags  = topics?.length ? topics : ["Uncategorized"];
 
   let content = existing || "";
   if (!content.includes(START)) {
     // Bootstrap the managed section on a fresh or unmanaged README
     content = content.trimEnd();
-    content += `\n\n${START}\n# LeetCode Topics\n${END}\n`;
+    content += `${content ? "\n\n" : ""}${START}\n# ${label} Topics\n${END}\n`;
   }
 
   const startIdx = content.indexOf(START);
@@ -150,7 +149,7 @@ function updateMainReadme(existing, folderName, topicTags, owner, repo, branch) 
       for (let i = headerIdx + 1; i < lines.length; i++) {
         if (/^##\s/.test(lines[i])) { sectionEnd = i; break; }
       }
-      if (lines.slice(headerIdx, sectionEnd).some((l) => l.includes(`/${displayName})`))) continue;
+      if (lines.slice(headerIdx, sectionEnd).some((l) => l.includes(`/${encodePath(displayName)})`))) continue;
       let insertIdx = sectionEnd;
       while (insertIdx > headerIdx + 1 && lines[insertIdx - 1].trim() === "") insertIdx--;
       lines.splice(insertIdx, 0, entry);
@@ -324,65 +323,95 @@ async function ghFetch(path, opts = {}) {
 }
 
 // Each segment of the path must be encoded separately so slashes are preserved.
+// Parentheses are encoded too so paths stay valid inside Markdown link targets.
 function encodePath(p) {
-  return p.split("/").map(encodeURIComponent).join("/");
+  return p.split("/").map((s) => encodeURIComponent(s).replace(/\(/g, "%28").replace(/\)/g, "%29")).join("/");
 }
 
 function padId(n) {
   return String(n || 0).padStart(4, "0");
 }
 
-// Returns [] when the directory does not exist yet.
-async function listDir(owner, repo, branch, dirPath) {
-  const res = await ghFetch(
-    `/repos/${owner}/${repo}/contents/${encodePath(dirPath)}?ref=${branch}`
-  );
-  if (res.status === 404) return [];
-  if (!res.ok) throw new Error(`LIST_DIR_FAILED_${res.status}`);
-  const data = await res.json();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// GitHub JSON request with retries for transient 5xx. Returns null for statuses listed in `allow`.
+async function ghJson(path, opts = {}, allow = []) {
+  for (let attempt = 0; ; attempt++) {
+    const res = await ghFetch(path, opts);
+    if (res.ok) return res.status === 204 ? null : res.json();
+    if (allow.includes(res.status)) return null;
+    // GitHub occasionally returns transient 5xx with an empty body; those are safe to retry.
+    if (res.status >= 500 && attempt < 2) {
+      await sleep(1500 * (attempt + 1));
+      continue;
+    }
+    const txt = await res.text().catch(() => "");
+    let detail = txt;
+    try { detail = JSON.parse(txt).message || txt; } catch (_) {}
+    const err = new Error(`GitHub API error ${res.status}: ${detail || res.statusText}`);
+    err.status = res.status;
+    throw err;
+  }
+}
+
+const jsonBody = (method, body) => ({ method, body: JSON.stringify(body) });
+
+function repoBase(owner, repo) {
+  return `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+}
+
+// Returns [] when the directory does not exist yet (or the repo is empty).
+async function listDir(base, branch, dirPath) {
+  const data = await ghJson(`${base}/contents/${encodePath(dirPath)}?ref=${encodeURIComponent(branch)}`, {}, [404]);
   return Array.isArray(data) ? data : [];
 }
 
-// Returns { content: string, sha: string } or null if the file does not exist.
-async function getFile(owner, repo, branch, filePath) {
-  const res = await ghFetch(
-    `/repos/${owner}/${repo}/contents/${encodePath(filePath)}?ref=${branch}`
-  );
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`GET_FILE_FAILED_${res.status}`);
-  const data = await res.json();
-  return {
-    content: b64DecodeUnicode(data.content.replace(/\s/g, "")),
-    sha: data.sha,
-  };
+// Returns { content, sha } or null if the file does not exist.
+async function getFile(base, branch, filePath) {
+  const data = await ghJson(`${base}/contents/${encodePath(filePath)}?ref=${encodeURIComponent(branch)}`, {}, [404]);
+  if (!data || Array.isArray(data)) return null;
+  return { content: b64DecodeUnicode(data.content.replace(/\s/g, "")), sha: data.sha };
 }
 
-// Create or update a file. Pass sha to update an existing one.
-async function upsertFile(owner, repo, branch, filePath, content, message, sha) {
+function assertSafePath(filePath) {
   if (filePath.split("/").some((seg) => seg === "" || seg === "." || seg === "..")) {
     throw new Error(`Refusing unsafe repository path: ${filePath}`);
   }
-  const reqBody = { message, content: b64EncodeUnicode(content), branch };
-  if (sha) reqBody.sha = sha;
+}
+
+// Writes all files in a single commit so a submission never leaves the repo half-updated.
+async function commitFiles(base, branch, files, message) {
+  files.forEach((f) => assertSafePath(f.path));
+  const refPath = `${base}/git/refs/heads/${encodePath(branch)}`;
   for (let attempt = 0; ; attempt++) {
-    const res = await ghFetch(
-      `/repos/${owner}/${repo}/contents/${encodePath(filePath)}`,
-      { method: "PUT", body: JSON.stringify(reqBody) }
-    );
-    if (res.ok) return res.json();
-    // GitHub occasionally returns transient 5xx with an empty body; those are safe to retry.
-    if (res.status >= 500 && attempt < 2) {
-      await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
-      continue;
+    // 409 = empty repository, 404 = branch doesn't exist yet: the Git Data API can't build on those.
+    const ref = await ghJson(`${base}/git/ref/heads/${encodePath(branch)}`, {}, [404, 409]);
+    if (!ref) return commitFilesOneByOne(base, branch, files, message);
+    const parentSha = ref.object.sha;
+    const parent = await ghJson(`${base}/git/commits/${parentSha}`);
+    const tree = await ghJson(`${base}/git/trees`, jsonBody("POST", {
+      base_tree: parent.tree.sha,
+      tree: files.map((f) => ({ path: f.path, mode: "100644", type: "blob", content: f.content })),
+    }));
+    const commit = await ghJson(`${base}/git/commits`, jsonBody("POST", { message, tree: tree.sha, parents: [parentSha] }));
+    try {
+      await ghJson(refPath, jsonBody("PATCH", { sha: commit.sha, force: false }));
+      return commit;
+    } catch (err) {
+      // 422 = branch moved since we read it (e.g. a commit from elsewhere); rebuild on the new tip.
+      if (err.status !== 422 || attempt >= 2) throw err;
     }
-    const txt = await res.text();
-    throw new Error(`UPSERT_FILE_FAILED_${res.status}: ${txt || res.statusText}`);
   }
 }
 
-// Create a brand-new file (no sha — will fail if it already exists, which we want for solutions).
-async function createFile(owner, repo, branch, filePath, content, message) {
-  return upsertFile(owner, repo, branch, filePath, content, message, null);
+// Contents API fallback for empty repos: one commit per file, which also creates the branch.
+async function commitFilesOneByOne(base, branch, files, message) {
+  for (const f of files) {
+    const body = { message, content: b64EncodeUnicode(f.content), branch };
+    if (f.sha) body.sha = f.sha;
+    await ghJson(`${base}/contents/${encodePath(f.path)}`, jsonBody("PUT", body));
+  }
+  return null;
 }
 
 // Same SHA GitHub reports per file in directory listings, so duplicates are detected
@@ -419,6 +448,93 @@ async function isDuplicate(files, code) {
 
 const DUPLICATE_RESULT = { ok: true, skipped: true, reason: "Identical solution already pushed." };
 
+// ---------- platforms ----------
+// Each platform only decides where a solution lives and what its README/commit look like;
+// pushSolution() handles everything else the same way for all of them.
+const PLATFORM_DEFS = {
+  LeetCode: {
+    popupTab: "LeetCode",
+    target(p) {
+      const slug = p.problemSlug || "";
+      const title = p.problemTitle || slug;
+      let questionId = p.questionId;
+      if (!questionId) questionId = title.match(/^(\d+)\./)?.[1];
+      const paddedId = padId(questionId);
+      const prefix = `${paddedId}-${slug}`;
+      const rt = p.runtimeDisplay || "N/A";
+      const rtPct = p.runtimePct != null ? Number(p.runtimePct).toFixed(2) : "N/A";
+      const mem = p.memoryDisplay || "N/A";
+      const memPct = p.memoryPct != null ? Number(p.memoryPct).toFixed(2) : "N/A";
+      return {
+        dir: `Solutions/${prefix}`,
+        prefix,
+        topics: p.topicTags || [],
+        commitMessage: `Time: ${rt} (${rtPct}%) | Space: ${mem} (${memPct}%) - CodeHub Sync`,
+        readme: () => buildProblemReadme({
+          folderName: prefix, questionId: paddedId, slug, title,
+          difficulty: p.difficulty || "",
+          topicTags: p.topicTags || [],
+          problemStatementHtml: p.problemStatementHtml || "",
+          problemUrl: p.problemUrl || `https://leetcode.com/problems/${slug}/`,
+        }),
+      };
+    },
+  },
+
+  GeeksforGeeks: {
+    popupTab: "GfG",
+    // GFG and HackerRank repos are already organised by topic/track folders, so no root README index.
+    topicIndex: false,
+    target(p) {
+      const slug = sanitize(p.problemSlug || "untitled");
+      const title = p.problemTitle || slug;
+      const topics = p.topicTags?.length ? p.topicTags : ["General"];
+      return {
+        dir: `${sanitizeTopic(selectPrimaryTopic(topics))}/${slug}`,
+        prefix: slug,
+        commitMessage: `Added ${title} solution - CodeHub Sync`,
+        readme: () => buildGFGProblemReadme({
+          slug, title,
+          difficulty: p.difficulty || "",
+          topicTags: topics,
+          problemStatement: p.problemStatementHtml || "",
+          problemUrl: p.problemUrl || `https://www.geeksforgeeks.org/problems/${slug}/1`,
+          expectedComplexity: p.expectedComplexity || "",
+        }),
+      };
+    },
+  },
+
+  HackerRank: {
+    popupTab: "HR",
+    topicIndex: false,
+    target(p) {
+      const slug = p.problemSlug || "untitled";
+      const title = p.problemTitle || slug;
+      const trackFolder = HR_TRACK_NAMES[p.trackSlug] || sanitizeTopic(p.trackName) || "HackerRank";
+      const subdomainFolder = p.subdomainName ? sanitizeTopic(p.subdomainName) : "";
+      const trackName = p.trackName || trackFolder;
+      return {
+        dir: subdomainFolder ? `${trackFolder}/${subdomainFolder}/${slug}` : `${trackFolder}/${slug}`,
+        prefix: slug,
+        commitMessage: `Added ${title} solution - CodeHub Sync`,
+        readme: () => buildHRProblemReadme({
+          slug, title,
+          difficulty: p.difficulty || "",
+          trackName,
+          subdomainName: p.subdomainName || "",
+          bodyHtml: p.bodyHtml || "",
+          problemUrl: p.problemUrl || `https://www.hackerrank.com/challenges/${slug}/problem`,
+          problemStatement: p.problemStatement || "",
+          inputFormat: p.inputFormat || "",
+          constraints: p.constraints || "",
+          outputFormat: p.outputFormat || "",
+        }),
+      };
+    },
+  },
+};
+
 async function bumpStats(platform) {
   const store = await chrome.storage.local.get(["stats"]);
   const stats = store.stats || {};
@@ -426,164 +542,34 @@ async function bumpStats(platform) {
   await chrome.storage.local.set({ stats });
 }
 
-// ---------- platform-specific push functions ----------
-async function pushSolutionLeetCode(payload) {
-  const { owner, repo, branch, token } = await getSettings(payload.platform);
-  if (!token || !owner || !repo) {
-    return { ok: false, error: `Missing GitHub settings for ${payload.platform}. Open the popup and fill in the ${payload.platform} tab.` };
-  }
-
-  const slug = payload.problemSlug || "";
-  const title = payload.problemTitle || slug;
-  const ext = extFor(payload.language);
-
-  // Derive problem number — prefer explicit questionId, fall back to parsing the title
-  let questionId = payload.questionId;
-  if (!questionId) {
-    const m = title.match(/^(\d+)\./);
-    if (m) questionId = m[1];
-  }
-  const paddedId = padId(questionId);
-  const folderName = `${paddedId}-${slug}`;
-  const problemPath = `Solutions/${folderName}`;  // all files live under Solutions/
-
-  const dirContents = await listDir(owner, repo, branch, problemPath);
-  const { files, nextNum } = solutionInfo(dirContents, folderName);
-  if (await isDuplicate(files, payload.code)) return DUPLICATE_RESULT;
-
-  // Build commit message with runtime/memory stats
-  const rt = payload.runtimeDisplay || "N/A";
-  const rtPct = payload.runtimePct != null ? Number(payload.runtimePct).toFixed(2) : "N/A";
-  const mem = payload.memoryDisplay || "N/A";
-  const memPct = payload.memoryPct != null ? Number(payload.memoryPct).toFixed(2) : "N/A";
-  const commitMsg = `Time: ${rt} (${rtPct}%) | Space: ${mem} (${memPct}%) - CodeHub Sync`;
-
-  // 1. Create per-problem README only once
-  const readmePath = `${problemPath}/README.md`;
-  const existingReadme = await getFile(owner, repo, branch, readmePath);
-  if (!existingReadme) {
-    const readmeContent = buildProblemReadme({
-      folderName, questionId: paddedId, slug, title,
-      difficulty: payload.difficulty || "",
-      topicTags: payload.topicTags || [],
-      problemStatementHtml: payload.problemStatementHtml || "",
-      problemUrl: payload.problemUrl || `https://leetcode.com/problems/${slug}/`,
-    });
-    await createFile(owner, repo, branch, readmePath, readmeContent, "Added Problem Description");
-  }
-
-  // 2. Push the solution file
-  const fileName = `${folderName}_${nextNum}.${ext}`;
-  const filePath = `${problemPath}/${fileName}`;
-  await createFile(owner, repo, branch, filePath, payload.code, commitMsg);
-
-  // 3. Update main README only if the entry isn't already present
-  const mainReadmePath = "README.md";
-  const mainReadme = await getFile(owner, repo, branch, mainReadmePath);
-  const existingMain = mainReadme?.content || "";
-  const updatedMain = updateMainReadme(existingMain, problemPath, payload.topicTags || [], owner, repo, branch);
-  if (updatedMain !== existingMain) {
-    await upsertFile(owner, repo, branch, mainReadmePath, updatedMain, "Updated README", mainReadme?.sha);
-  }
-
-  await bumpStats(payload.platform);
-
-  return { ok: true, filePath, solutionNumber: nextNum };
-}
-
-async function pushSolutionGFG(payload) {
-  const { owner, repo, branch, token } = await getSettings(payload.platform);
-  if (!token || !owner || !repo) {
-    return { ok: false, error: "Missing GitHub settings for GeeksforGeeks. Open the popup and fill in the GfG tab." };
-  }
-
-  const slug       = sanitize(payload.problemSlug || "untitled");
-  const title      = payload.problemTitle || slug;
-  const ext        = extFor(payload.language);
-  const topics     = payload.topicTags?.length ? payload.topicTags : ["General"];
-  const topicDir   = sanitizeTopic(selectPrimaryTopic(topics));
-  const problemDir = `${topicDir}/${slug}`;
-
-  const dirContents = await listDir(owner, repo, branch, problemDir);
-  const { files, nextNum } = solutionInfo(dirContents, slug);
-  if (await isDuplicate(files, payload.code)) return DUPLICATE_RESULT;
-
-  const readmePath     = `${problemDir}/README.md`;
-  const existingReadme = await getFile(owner, repo, branch, readmePath);
-  if (!existingReadme) {
-    const readmeContent = buildGFGProblemReadme({
-      slug, title,
-      difficulty:        payload.difficulty || "",
-      topicTags:         topics,
-      problemStatement:  payload.problemStatementHtml || "",
-      problemUrl:        payload.problemUrl || `https://www.geeksforgeeks.org/problems/${slug}/1`,
-      expectedComplexity: payload.expectedComplexity || "",
-    });
-    await createFile(owner, repo, branch, readmePath, readmeContent, "Added Problem Description");
-  }
-
-  const filePath  = `${problemDir}/${slug}_${nextNum}.${ext}`;
-  const commitMsg = `Added ${title} solution - CodeHub Sync`;
-
-  await createFile(owner, repo, branch, filePath, payload.code, commitMsg);
-
-  await bumpStats(payload.platform);
-
-  return { ok: true, filePath, solutionNumber: nextNum };
-}
-
-async function pushSolutionHackerRank(payload) {
-  const { owner, repo, branch, token } = await getSettings(payload.platform);
-  if (!token || !owner || !repo) {
-    return { ok: false, error: "Missing GitHub settings for HackerRank. Open the popup and fill in the HR tab." };
-  }
-
-  const slug        = payload.problemSlug || "untitled";
-  const title       = payload.problemTitle || slug;
-  const ext         = extFor(payload.language);
-
-  const trackFolder     = HR_TRACK_NAMES[payload.trackSlug] || sanitizeTopic(payload.trackName) || "HackerRank";
-  const subdomainFolder = payload.subdomainName ? sanitizeTopic(payload.subdomainName) : "";
-  const problemDir      = subdomainFolder
-    ? `${trackFolder}/${subdomainFolder}/${slug}`
-    : `${trackFolder}/${slug}`;
-
-  const dirContents = await listDir(owner, repo, branch, problemDir);
-  const { files, nextNum } = solutionInfo(dirContents, slug);
-  if (await isDuplicate(files, payload.code)) return DUPLICATE_RESULT;
-
-  const readmePath     = `${problemDir}/README.md`;
-  const existingReadme = await getFile(owner, repo, branch, readmePath);
-  if (!existingReadme) {
-    const readmeContent = buildHRProblemReadme({
-      slug, title,
-      difficulty:    payload.difficulty    || "",
-      trackName:     payload.trackName     || trackFolder,
-      subdomainName: payload.subdomainName || "",
-      bodyHtml:      payload.bodyHtml      || "",
-      problemUrl:    payload.problemUrl    || `https://www.hackerrank.com/challenges/${slug}/problem`,
-      problemStatement: payload.problemStatement || "",
-      inputFormat:      payload.inputFormat      || "",
-      constraints:      payload.constraints      || "",
-      outputFormat:     payload.outputFormat     || "",
-    });
-    await createFile(owner, repo, branch, readmePath, readmeContent, "Added Problem Description");
-  }
-
-  const filePath  = `${problemDir}/${slug}_${nextNum}.${ext}`;
-  const commitMsg = `Added ${title} solution - CodeHub Sync`;
-
-  await createFile(owner, repo, branch, filePath, payload.code, commitMsg);
-
-  await bumpStats(payload.platform);
-
-  return { ok: true, filePath, solutionNumber: nextNum };
-}
-
 async function pushSolution(payload) {
-  if (payload.platform === "GeeksforGeeks") return pushSolutionGFG(payload);
-  if (payload.platform === "HackerRank")    return pushSolutionHackerRank(payload);
-  return pushSolutionLeetCode(payload);
+  const def = PLATFORM_DEFS[payload.platform];
+  const { owner, repo, branch, token } = await getSettings(payload.platform);
+  if (!token || !owner || !repo) {
+    return { ok: false, error: `Missing GitHub settings for ${payload.platform}. Open the popup and fill in the ${def.popupTab} tab.` };
+  }
+  const base = repoBase(owner, repo);
+  const t = def.target(payload);
+
+  const dirContents = await listDir(base, branch, t.dir);
+  const { files, nextNum } = solutionInfo(dirContents, t.prefix);
+  if (await isDuplicate(files, payload.code)) return DUPLICATE_RESULT;
+
+  const filePath = `${t.dir}/${t.prefix}_${nextNum}.${extFor(payload.language)}`;
+  const changes = [{ path: filePath, content: payload.code }];
+  if (!dirContents.some((f) => f.name === "README.md")) {
+    changes.push({ path: `${t.dir}/README.md`, content: t.readme() });
+  }
+  if (def.topicIndex !== false) {
+    const index = await getFile(base, branch, "README.md");
+    const indexContent = index?.content || "";
+    const updatedIndex = updateTopicIndex(indexContent, payload.platform, t.dir, t.topics, owner, repo, branch);
+    if (updatedIndex !== indexContent) changes.push({ path: "README.md", content: updatedIndex, sha: index?.sha });
+  }
+
+  await commitFiles(base, branch, changes, t.commitMessage);
+  await bumpStats(payload.platform);
+  return { ok: true, filePath, solutionNumber: nextNum };
 }
 
 // Pushes run one at a time so concurrent submissions can't race on file numbering or the main README.
