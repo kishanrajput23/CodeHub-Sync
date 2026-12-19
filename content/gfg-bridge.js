@@ -14,6 +14,39 @@
     return m[1].replace(/\d+$/, "").replace(/-+$/, "");
   }
 
+  // Full slug including GFG's numeric id — required by the practice API.
+  function getApiSlug() {
+    const m = location.pathname.match(/\/problems\/([^/?#]+)/);
+    return m ? m[1] : "";
+  }
+
+  // The API returns the same data regardless of which tab (Problem/Editorial/...) is open.
+  const metaCache = new Map();
+  function fetchProblemMeta(apiSlug) {
+    if (!apiSlug) return Promise.resolve(null);
+    if (!metaCache.has(apiSlug)) {
+      const base = `https://practiceapi.geeksforgeeks.org/api/latest/problems/${encodeURIComponent(apiSlug)}/`;
+      const getJson = (u) => origFetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      const p = Promise.all([getJson(base), getJson(base + "metainfo/")]).then(([main, info]) => {
+        const d = main?.results;
+        if (!d) return null;
+        const tc = info?.results?.expected_time_complexity || d.expected_time_complexity || "";
+        const as = info?.results?.expected_auxiliary_space || d.expected_auxiliary_space || "";
+        return {
+          title:       d.problem_name || "",
+          topics:      Array.isArray(d.tags?.topic_tags) ? d.tags.topic_tags : [],
+          difficulty:  d.difficulty || "",
+          description: d.problem_question || "",
+          complexity:  [tc && `Time Complexity: ${tc}`, as && `Auxiliary Space: ${as}`].filter(Boolean).join("\n"),
+        };
+      });
+      p.then((v) => { if (!v) metaCache.delete(apiSlug); });
+      metaCache.set(apiSlug, p);
+    }
+    return metaCache.get(apiSlug);
+  }
+  fetchProblemMeta(getApiSlug());
+
   function getCode() {
     const cm = document.querySelector(".CodeMirror");
     if (cm?.CodeMirror) return cm.CodeMirror.getValue();
@@ -128,25 +161,38 @@
     return found ? found.innerText.trim() : "";
   }
 
-  function dispatch() {
+  // GFG can report the same verdict in several responses; only dispatch once per slug+code.
+  let lastDispatchKey = "";
+  let lastDispatchAt  = 0;
+
+  async function dispatch() {
     const code = getCode();
     if (!code || code.length < 5) return;
-    const diff = getDifficulty();
-    const topics = getTopics();
-    console.log("[CodeHub GFG] dispatch — difficulty:", diff, "| topics:", topics);
+    const slug = getSlug();
+    const key = `${slug}\n${code}`;
+    if (key === lastDispatchKey && Date.now() - lastDispatchAt < 30000) return;
+    lastDispatchKey = key;
+    lastDispatchAt  = Date.now();
+
     window.postMessage({ __codehub: "GFG_SUBMISSION_PENDING" }, "*");
+    const lang = getLang();
+    const url  = window.location.href;
+    const meta = (await fetchProblemMeta(getApiSlug())) || {};
+    const topics = meta.topics?.length ? meta.topics : getTopics();
+    const diff   = meta.difficulty || getDifficulty();
+    console.log("[CodeHub GFG] dispatch — difficulty:", diff, "| topics:", topics);
     window.postMessage(
       {
         __codehub: "GFG_SUBMISSION",
-        slug:        getSlug(),
-        title:       getTitle(),
-        lang:        getLang(),
+        slug,
+        title:       meta.title || getTitle(),
+        lang,
         code,
-        url:         window.location.href,
-        topics:      topics,
+        url,
+        topics,
         difficulty:  diff,
-        description: getProblemDescription(),
-        complexity:  getExpectedComplexity(),
+        description: meta.description || getProblemDescription(),
+        complexity:  meta.complexity || getExpectedComplexity(),
       },
       "*"
     );
@@ -169,7 +215,7 @@
     if (GFG_RE.test(url)) console.log("[CodeHub GFG] fetch →", url);
     const res = await origFetch(...args);
     if (GFG_RE.test(url)) {
-      res.clone().json().then(d => { isAccepted(d); if (isAccepted(d)) dispatch(); }).catch(() => {});
+      res.clone().json().then(d => { if (isAccepted(d)) dispatch(); }).catch(() => {});
     }
     return res;
   };
