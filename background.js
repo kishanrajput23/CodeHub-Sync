@@ -377,30 +377,39 @@ async function createFile(owner, repo, branch, filePath, content, message) {
   return upsertFile(owner, repo, branch, filePath, content, message, null);
 }
 
-// Dedup guard: avoid pushing the exact same code twice for the same problem
-// (e.g. user re-runs "Submit" without changing anything).
-async function alreadyPushed(problemKey, codeHash) {
-  const store = await chrome.storage.local.get(["pushedHashes"]);
-  const map = store.pushedHashes || {};
-  return map[problemKey] && map[problemKey].includes(codeHash);
-}
-
-async function rememberPushed(problemKey, codeHash) {
-  const store = await chrome.storage.local.get(["pushedHashes"]);
-  const map = store.pushedHashes || {};
-  const list = map[problemKey] || [];
-  list.push(codeHash);
-  map[problemKey] = list.slice(-20); // cap history per problem
-  await chrome.storage.local.set({ pushedHashes: map });
-}
-
-async function hashOf(text) {
-  const enc = new TextEncoder().encode(text);
-  const digest = await crypto.subtle.digest("SHA-256", enc);
+// Same SHA GitHub reports per file in directory listings, so duplicates are detected
+// against what is actually in the repo without downloading any file contents.
+async function gitBlobSha(text) {
+  const body = new TextEncoder().encode(text);
+  const header = new TextEncoder().encode(`blob ${body.length}\0`);
+  const buf = new Uint8Array(header.length + body.length);
+  buf.set(header);
+  buf.set(body, header.length);
+  const digest = await crypto.subtle.digest("SHA-1", buf);
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }
+
+function escapeRegex(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// Uses max+1 rather than count+1 so deleted/missing numbers never cause a filename collision.
+function solutionInfo(dirContents, prefix) {
+  const re = new RegExp(`^${escapeRegex(prefix)}_(\\d+)\\.[^.]+$`);
+  const files = dirContents.filter((f) => f.type === "file" && re.test(f.name));
+  const nextNum = files.reduce((max, f) => Math.max(max, Number(f.name.match(re)[1])), 0) + 1;
+  return { files, nextNum };
+}
+
+async function isDuplicate(files, code) {
+  if (!files.length) return false;
+  const sha = await gitBlobSha(code);
+  return files.some((f) => f.sha === sha);
+}
+
+const DUPLICATE_RESULT = { ok: true, skipped: true, reason: "Identical solution already pushed." };
 
 async function bumpStats(platform) {
   const store = await chrome.storage.local.get(["stats"]);
@@ -419,7 +428,6 @@ async function pushSolutionLeetCode(payload) {
   const slug = payload.problemSlug || "";
   const title = payload.problemTitle || slug;
   const ext = extFor(payload.language);
-  const codeHash = await hashOf(payload.code);
 
   // Derive problem number — prefer explicit questionId, fall back to parsing the title
   let questionId = payload.questionId;
@@ -430,14 +438,10 @@ async function pushSolutionLeetCode(payload) {
   const paddedId = padId(questionId);
   const folderName = `${paddedId}-${slug}`;
   const problemPath = `Solutions/${folderName}`;  // all files live under Solutions/
-  const problemKey  = folderName;
 
   const dirContents = await listDir(owner, repo, branch, problemPath);
-  const solutionFiles = dirContents.filter((f) => new RegExp(`^${folderName}_\\d+\\.`).test(f.name));
-
-  if (solutionFiles.length > 0 && await alreadyPushed(problemKey, codeHash)) {
-    return { ok: true, skipped: true, reason: "Identical solution already pushed." };
-  }
+  const { files, nextNum } = solutionInfo(dirContents, folderName);
+  if (await isDuplicate(files, payload.code)) return DUPLICATE_RESULT;
 
   // Build commit message with runtime/memory stats
   const rt = payload.runtimeDisplay || "N/A";
@@ -461,7 +465,6 @@ async function pushSolutionLeetCode(payload) {
   }
 
   // 2. Push the solution file
-  const nextNum = solutionFiles.length + 1;
   const fileName = `${folderName}_${nextNum}.${ext}`;
   const filePath = `${problemPath}/${fileName}`;
   await createFile(owner, repo, branch, filePath, payload.code, commitMsg);
@@ -475,7 +478,6 @@ async function pushSolutionLeetCode(payload) {
     await upsertFile(owner, repo, branch, mainReadmePath, updatedMain, "Updated README", mainReadme?.sha);
   }
 
-  await rememberPushed(problemKey, codeHash);
   await bumpStats(payload.platform);
 
   return { ok: true, filePath, solutionNumber: nextNum };
@@ -490,18 +492,13 @@ async function pushSolutionGFG(payload) {
   const slug       = sanitize(payload.problemSlug || "untitled");
   const title      = payload.problemTitle || slug;
   const ext        = extFor(payload.language);
-  const codeHash   = await hashOf(payload.code);
   const topics     = payload.topicTags?.length ? payload.topicTags : ["General"];
   const topicDir   = sanitizeTopic(selectPrimaryTopic(topics));
   const problemDir = `${topicDir}/${slug}`;
-  const problemKey = problemDir;
 
-  const dirContents   = await listDir(owner, repo, branch, problemDir);
-  const solutionFiles = dirContents.filter((f) => new RegExp(`^${slug}_\\d+\\.`).test(f.name));
-
-  if (solutionFiles.length > 0 && await alreadyPushed(problemKey, codeHash)) {
-    return { ok: true, skipped: true, reason: "Identical solution already pushed." };
-  }
+  const dirContents = await listDir(owner, repo, branch, problemDir);
+  const { files, nextNum } = solutionInfo(dirContents, slug);
+  if (await isDuplicate(files, payload.code)) return DUPLICATE_RESULT;
 
   const readmePath     = `${problemDir}/README.md`;
   const existingReadme = await getFile(owner, repo, branch, readmePath);
@@ -517,13 +514,11 @@ async function pushSolutionGFG(payload) {
     await createFile(owner, repo, branch, readmePath, readmeContent, "Added Problem Description");
   }
 
-  const nextNum   = solutionFiles.length + 1;
   const filePath  = `${problemDir}/${slug}_${nextNum}.${ext}`;
   const commitMsg = `Added ${title} solution - CodeHub Sync`;
 
   await createFile(owner, repo, branch, filePath, payload.code, commitMsg);
 
-  await rememberPushed(problemKey, codeHash);
   await bumpStats(payload.platform);
 
   return { ok: true, filePath, solutionNumber: nextNum };
@@ -538,21 +533,16 @@ async function pushSolutionHackerRank(payload) {
   const slug        = payload.problemSlug || "untitled";
   const title       = payload.problemTitle || slug;
   const ext         = extFor(payload.language);
-  const codeHash    = await hashOf(payload.code);
 
   const trackFolder     = HR_TRACK_NAMES[payload.trackSlug] || sanitizeTopic(payload.trackName) || "HackerRank";
   const subdomainFolder = payload.subdomainName ? sanitizeTopic(payload.subdomainName) : "";
   const problemDir      = subdomainFolder
     ? `${trackFolder}/${subdomainFolder}/${slug}`
     : `${trackFolder}/${slug}`;
-  const problemKey = problemDir;
 
-  const dirContents   = await listDir(owner, repo, branch, problemDir);
-  const solutionFiles = dirContents.filter((f) => new RegExp(`^${slug}_\\d+\\.`).test(f.name));
-
-  if (solutionFiles.length > 0 && await alreadyPushed(problemKey, codeHash)) {
-    return { ok: true, skipped: true, reason: "Identical solution already pushed." };
-  }
+  const dirContents = await listDir(owner, repo, branch, problemDir);
+  const { files, nextNum } = solutionInfo(dirContents, slug);
+  if (await isDuplicate(files, payload.code)) return DUPLICATE_RESULT;
 
   const readmePath     = `${problemDir}/README.md`;
   const existingReadme = await getFile(owner, repo, branch, readmePath);
@@ -572,13 +562,11 @@ async function pushSolutionHackerRank(payload) {
     await createFile(owner, repo, branch, readmePath, readmeContent, "Added Problem Description");
   }
 
-  const nextNum   = solutionFiles.length + 1;
   const filePath  = `${problemDir}/${slug}_${nextNum}.${ext}`;
   const commitMsg = `Added ${title} solution - CodeHub Sync`;
 
   await createFile(owner, repo, branch, filePath, payload.code, commitMsg);
 
-  await rememberPushed(problemKey, codeHash);
   await bumpStats(payload.platform);
 
   return { ok: true, filePath, solutionNumber: nextNum };
