@@ -89,13 +89,25 @@ function buildGFGProblemReadme({ slug, title, difficulty, topicTags, problemStat
   return md;
 }
 
-function buildHRProblemReadme({ slug, title, difficulty, trackName, subdomainName, bodyHtml, problemUrl }) {
+function buildHRProblemReadme({ slug, title, difficulty, trackName, subdomainName, bodyHtml, problemUrl,
+                                problemStatement, inputFormat, constraints, outputFormat }) {
   const url = problemUrl || `https://www.hackerrank.com/challenges/${slug}/problem`;
   let md = `## [${title || slug}](${url})\n\n`;
   if (trackName)     md += `**Domain:** ${trackName}  \n`;
   if (subdomainName) md += `**Subdomain:** ${subdomainName}  \n`;
   if (difficulty)    md += `**Difficulty:** ${difficulty}  \n`;
   md += "\n";
+  // Raw fields keep the original LaTeX ($...$) that GitHub renders; body_html only has MathJax SVG paths.
+  const sections = [
+    ["Problem Description", problemStatement],
+    ["Input Format",        inputFormat],
+    ["Constraints",         constraints],
+    ["Output Format",       outputFormat],
+  ].map(([h, v]) => [h, cleanLeetCodeHtml(v)]).filter(([, v]) => v);
+  if (sections.length) {
+    for (const [h, v] of sections) md += `**${h}:**\n\n${v}\n\n`;
+    return md.trimEnd() + "\n";
+  }
   const cleaned = cleanLeetCodeHtml(bodyHtml);
   if (cleaned) md += `**Problem Description:**\n\n${cleaned}\n`;
   return md;
@@ -552,6 +564,10 @@ async function pushSolutionHackerRank(payload) {
       subdomainName: payload.subdomainName || "",
       bodyHtml:      payload.bodyHtml      || "",
       problemUrl:    payload.problemUrl    || `https://www.hackerrank.com/challenges/${slug}/problem`,
+      problemStatement: payload.problemStatement || "",
+      inputFormat:      payload.inputFormat      || "",
+      constraints:      payload.constraints      || "",
+      outputFormat:     payload.outputFormat     || "",
     });
     await createFile(owner, repo, branch, readmePath, readmeContent, "Added Problem Description");
   }

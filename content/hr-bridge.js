@@ -137,6 +137,10 @@
       subdomainSlug: meta?.track?.slug       || "",
       subdomainName: meta?.track?.name       || "",
       bodyHtml:      meta?.body_html || meta?.body || meta?.preview || "",
+      problemStatement: meta?.problem_statement || "",
+      inputFormat:      meta?.input_format      || "",
+      constraints:      meta?.constraints       || "",
+      outputFormat:     meta?.output_format     || "",
       problemUrl:    `https://www.hackerrank.com/challenges/${challengeSlug}/problem`,
     }, "*");
   }
