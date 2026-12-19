@@ -52,7 +52,7 @@ Nothing is ever deleted. Identical re-submissions are silently skipped.
 
 ## How It Works
 
-The extension runs two content scripts per platform, one in the **page's own JavaScript context** (to intercept network calls before they leave the browser) and one in the **isolated extension context** (to talk to GitHub). No DOM scraping. No polling for verdict banners.
+The extension runs two content scripts per platform, one in the **page's own JavaScript context** (to intercept network calls before they leave the browser) and one in the **isolated extension context** (to hand the result to the background service worker, which talks to GitHub). The two communicate over a private channel that other scripts on the page can't read or forge. No polling for verdict banners.
 
 <video>https://drive.google.com/file/d/1llN7NchTzRf-XPlQu1pwOXSDMHs6jGwH/view?usp=sharing</video>
 
@@ -60,10 +60,10 @@ The extension runs two content scripts per platform, one in the **page's own Jav
 Intercepts the `/graphql` and submission fetch calls directly. Captures the exact code you submitted along with runtime percentile, memory percentile, difficulty, and topic tags. Pushes under `Solutions/{padded-id}-{slug}/`.
 
 ### GeeksforGeeks
-Intercepts XHR and fetch calls to GFG's `practiceapi` endpoints. Detects acceptance via the result payload (`view_mode === "correct"` or `sub_status === 1`). Selects the primary topic folder using a 60+ entry priority list (Dynamic Programming beats Arrays, Sliding Window beats Searching, etc.).
+Intercepts XHR and fetch calls to GFG's `practiceapi` endpoints. Detects acceptance via the result payload (`view_mode === "correct"` or `sub_status === 1`). Topic tags, difficulty, description and expected complexities are read from GFG's problem API, so it works no matter which tab (Problem, Editorial, Comments, Submissions) is open when you submit. Selects the primary topic folder using a 60+ entry priority list (Dynamic Programming beats Arrays, Sliding Window beats Searching, etc.).
 
 ### HackerRank
-Intercepts the XHR submission POST to HackerRank's REST API, extracts the submission ID, then polls the result endpoint until a terminal status arrives. Fetches challenge metadata (track, subdomain, difficulty, full problem HTML) in the same pass.
+Intercepts the XHR submission POST to HackerRank's REST API, extracts the submission ID, then polls the result endpoint until a terminal status arrives. Fetches challenge metadata (track, subdomain, difficulty) in the same pass, and builds the README from the problem's statement, input format, constraints and output format, with math rendered by GitHub (e.g. $1 \le t \le 100$).
 
 ---
 
@@ -144,10 +144,12 @@ Create one repo per platform you want to track (or reuse existing ones), e.g. `l
 4. Copy the token — you only need one token for all three platforms
 
 ### 3. Load the extension
-1. On this GitHub repo page click the green **Code** button → **Download ZIP** and extract it or run `git clone https://github.com/your-username/CodeHub-Sync.git`
+Requires Chrome (or another Chromium browser) **version 111 or newer**.
+
+1. On this GitHub repo page click the green **Code** button → **Download ZIP** and extract it or run `git clone https://github.com/kishanrajput23/CodeHub-Sync.git`
 2. Open `chrome://extensions`
 3. Enable **Developer mode** (top-right toggle)
-4. Click **Load unpacked** → select the extracted `codehub-sync` folder
+4. Click **Load unpacked** → select the extracted `CodeHub-Sync` folder (the one containing `manifest.json`)
 5. The CodeHub Sync icon appears in your toolbar
 
 ### 4. Configure each platform
@@ -162,6 +164,9 @@ Click **Save Settings**. Use **Test Connection** to verify GitHub access before 
 
 ### 5. Solve and submit as normal
 Accept a solution on any supported platform. The extension intercepts the network call in the background and pushes to GitHub automatically. The popup's stats counters tick up for each successful push.
+
+### Updating
+Pull the latest code (or download the ZIP again), click **reload** on CodeHub Sync in `chrome://extensions`, then hard-refresh (`Ctrl+Shift+R`) any open LeetCode / GeeksforGeeks / HackerRank tabs.
 
 ---
 
@@ -189,7 +194,9 @@ Problems are filed under every topic tag they carry. The section is append-only 
 
 ## Duplicate Avoidance
 
-Before every push, the extension computes a **SHA-256 hash** of your code. If that exact hash was already pushed for that problem (tracked in `chrome.storage.local`), the push is silently skipped. This prevents double-commits from accidentally clicking Submit twice. Any genuinely different solution — different approach, language, or optimization — always gets its own `_N` file.
+Before every push, the extension compares your code against the solution files **already in your GitHub repo** for that problem (using the same SHA GitHub reports for each file, so no extra downloads). If an identical file exists, the push is skipped — even after reinstalling the extension or switching computers. Any genuinely different solution — different approach, language, or optimization — always gets its own `_N` file.
+
+Pushes are processed one at a time, so submitting several times in quick succession never produces clashing file numbers.
 
 ---
 
@@ -208,7 +215,9 @@ Any language accepted by the platform is handled. File extension is derived from
 | Nothing pushed after Accepted | Open DevTools on the problem page → Console tab → look for `[CodeHub Sync]` errors |
 | Solution pushed on old tab but nothing happens | Hard refresh the tab (`Ctrl+Shift+R`) after reloading the extension — old content scripts don't auto-update |
 | `Missing GitHub settings` error | Open popup → check the correct platform tab has Owner/Repo/Branch filled in |
-| `UPSERT_FILE_FAILED_422` | SHA mismatch — delete the conflicting file on GitHub and resubmit |
+| `UPSERT_FILE_FAILED_422` | A file with the same name already exists on the branch (e.g. it was added outside the extension) — resubmit; the next free number is used. If it persists, open an issue with the full error |
+| `UPSERT_FILE_FAILED_5xx` | GitHub-side error. The extension already retries twice — check [githubstatus.com](https://www.githubstatus.com/) and resubmit later |
+| `Rejected: submission did not come from the platform's site` | The push didn't originate from the matching platform tab — reload the extension and hard-refresh the tab |
 | Stats counter not incrementing | Open `chrome://extensions` → find CodeHub Sync → click **service worker** → check background console |
 | GFG solution filed under wrong topic | The problem's tags didn't match the priority list — open an issue with the problem URL |
 | HackerRank: nothing after Accepted | Check Network tab — filter `submissions` — confirm the POST is `xhr` type and URL matches `/rest/contests/.../submissions` |
@@ -219,7 +228,8 @@ Any language accepted by the platform is handled. File extension is derived from
 
 - Your GitHub token is stored only in `chrome.storage.sync` (encrypted by Chrome, synced to your signed-in Google account).
 - The token is sent **only** to `api.github.com` — never to any third-party server.
-- No analytics, no tracking, no external calls beyond GitHub's API.
+- No analytics, no tracking. Besides GitHub's API, the only network calls are to the coding platform's own APIs (from the platform tab) to read problem details.
+- Other scripts on the platform pages (ads, analytics) cannot trigger commits: content scripts talk over a private channel, and the background worker only accepts pushes from the matching platform's site.
 - All source code is in this repo — nothing is minified or obfuscated.
 
 ## 🙋‍♂️ Author

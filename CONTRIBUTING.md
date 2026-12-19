@@ -10,8 +10,9 @@ and make a meaningful contribution.
 
 ### Prerequisites
 
-- Google Chrome (or any Chromium-based browser that supports Manifest V3 extensions)
-- A GitHub account and a personal access token with the `repo` scope (for testing pushes)
+- Google Chrome 111+ (or another Chromium-based browser that supports Manifest V3 `world: "MAIN"` content scripts)
+- A GitHub account and a fine-grained personal access token with **Contents: Read and write** on a
+  test repository (for testing pushes)
 - Basic familiarity with Chrome Extension APIs (`chrome.runtime`, `chrome.storage`, content scripts)
 
 ### Local Setup
@@ -37,16 +38,16 @@ and make a meaningful contribution.
 
 ```
 background.js           # Service worker — GitHub API calls, README generation, push logic
-popup.html/js/css        # Extension popup UI — settings, stats
+popup.html/js/css       # Extension popup UI — settings, stats
 manifest.json           # Manifest V3 config — permissions, content script registration
 content/
-  channel.js             # Isolated world — private bridge ↔ content-script channel (see below)
+  channel.js            # Isolated world — private bridge ↔ content-script channel (see below)
   inject-bridge.js      # MAIN world — intercepts LeetCode GraphQL/REST calls
-  leetcode.js            # Isolated world — forwards LeetCode payload to background.js
-  gfg-bridge.js          # MAIN world — intercepts GFG XHR/fetch, scrapes DOM
-  gfg.js                 # Isolated world — forwards GFG payload to background.js
-  hr-bridge.js           # MAIN world — intercepts HackerRank XHR/fetch, polls verdict
-  hackerrank.js           # Isolated world — forwards HackerRank payload to background.js
+  leetcode.js           # Isolated world — forwards LeetCode payload to background.js
+  gfg-bridge.js         # MAIN world — intercepts GFG XHR/fetch, reads problem metadata from GFG's API
+  gfg.js                # Isolated world — forwards GFG payload to background.js
+  hr-bridge.js          # MAIN world — intercepts HackerRank XHR/fetch, polls verdict
+  hackerrank.js         # Isolated world — forwards HackerRank payload to background.js
 ```
 
 Each platform follows the same **two-script pattern**:
