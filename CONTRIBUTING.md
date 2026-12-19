@@ -71,8 +71,7 @@ Each platform follows the same **two-script pattern**:
 
 `background.js` is the only place that talks to the GitHub REST API. Each platform is a small entry
 in `PLATFORM_DEFS` (folder, file prefix, README builder, commit message); `pushSolution()` does the
-rest the same way for every platform — duplicate detection against the repo, numbering, the topic
-index in the root README (skipped for platforms with `topicIndex: false`, currently GeeksforGeeks and HackerRank), and
+rest the same way for every platform — duplicate detection against the repo, numbering, and
 writing everything as **one commit** through the Git Data API.
 
 ### Adding a platform

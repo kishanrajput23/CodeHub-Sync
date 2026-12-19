@@ -15,7 +15,7 @@ test("git blob SHA matches git's own hashing (ascii and unicode)", async () => {
   }
 });
 
-test("a submission is written as one commit containing solution, problem README and topic index", async () => {
+test("a submission is written as one commit containing the solution and problem README", async () => {
   const gh = makeGitHub();
   const bg = loadBackground(gh);
   const before = gh.commits.length;
@@ -24,12 +24,11 @@ test("a submission is written as one commit containing solution, problem README 
   assert.equal(r.filePath, "Solutions/0001-two-sum/0001-two-sum_1.cpp");
   assert.equal(gh.commits.length, before + 1, "exactly one new commit");
   const c = gh.commits.at(-1);
-  assert.deepEqual([...c.paths].sort(), ["README.md", "Solutions/0001-two-sum/0001-two-sum_1.cpp", "Solutions/0001-two-sum/README.md"]);
+  assert.deepEqual([...c.paths].sort(), ["Solutions/0001-two-sum/0001-two-sum_1.cpp", "Solutions/0001-two-sum/README.md"]);
   assert.match(c.message, /CodeHub Sync/);
-  assert.match(gh.files.get("README.md"), /<!---LeetCode Topics Start-->[\s\S]*## Array[\s\S]*0001-two-sum/);
 });
 
-test("second solution for a problem doesn't rewrite its README or the index", async () => {
+test("second solution for a problem doesn't rewrite its README", async () => {
   const gh = makeGitHub();
   const bg = loadBackground(gh);
   await bg.push({ ...LC, code: "v1" });
@@ -38,8 +37,9 @@ test("second solution for a problem doesn't rewrite its README or the index", as
   assert.deepEqual(gh.commits.at(-1).paths, ["Solutions/0001-two-sum/0001-two-sum_2.cpp"]);
 });
 
-test("GeeksforGeeks and HackerRank pushes never create or change the root README", async () => {
+test("pushes never create or change the repo's root README", async () => {
   for (const [def, files] of [
+    [LC, ["Solutions/0001-two-sum/0001-two-sum_1.cpp", "Solutions/0001-two-sum/README.md"]],
     [GFG, ["Arrays/second-largest/README.md", "Arrays/second-largest/second-largest_1.cpp"]],
     [HR, ["CPP/Inheritance/magic-spells/README.md", "CPP/Inheritance/magic-spells/magic-spells_1.cpp"]],
   ]) {
@@ -52,13 +52,6 @@ test("GeeksforGeeks and HackerRank pushes never create or change the root README
     await loadBackground(shared).push({ ...def, code: "b" });
     assert.equal(shared.files.get("README.md"), "# Mine\n", def.platform);
   }
-});
-
-test("existing README content outside the managed sections is preserved", async () => {
-  const gh = makeGitHub({ files: { "README.md": "# My solutions\n\nHand-written intro.\n" } });
-  const bg = loadBackground(gh);
-  await bg.push({ ...LC, code: "x" });
-  assert.match(gh.files.get("README.md"), /^# My solutions\n\nHand-written intro\.\n\n<!---LeetCode Topics Start-->/);
 });
 
 test("empty repositories fall back to the Contents API", async () => {
@@ -100,18 +93,13 @@ test("numbering uses the highest existing number + 1", async () => {
   assert.equal(r.filePath, "Arrays/second-largest/second-largest_8.cpp");
 });
 
-test("slugs with regex/markdown special characters work", async () => {
+test("slugs with regex special characters work", async () => {
   const gh = makeGitHub();
   const bg = loadBackground(gh);
   const p = { ...GFG, problemSlug: "sum (a+b) [v2]", topicTags: [] };
   assert.equal((await bg.push({ ...p, code: "1" })).ok, true);
   assert.match((await bg.push({ ...p, code: "2" })).filePath, /_2\.cpp$/);
   assert.equal((await bg.push({ ...p, code: "1" })).skipped, true);
-
-  await bg.push({ ...LC, problemSlug: "sum (a+b) [v2]", code: "x" });
-  const idx = gh.files.get("README.md");
-  assert.ok(idx.includes("| [0001-sum (a+b) \\[v2\\]]("), "link text brackets escaped");
-  assert.ok(idx.includes("(https://github.com/o/r/tree/main/Solutions/0001-sum%20%28a%2Bb%29%20%5Bv2%5D)"), "link target encoded");
 });
 
 for (const def of [LC, GFG, HR]) {

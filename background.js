@@ -42,12 +42,6 @@ function b64EncodeUnicode(str) {
   );
 }
 
-function b64DecodeUnicode(str) {
-  return decodeURIComponent(
-    atob(str).split("").map((c) => "%" + c.charCodeAt(0).toString(16).padStart(2, "0")).join("")
-  );
-}
-
 // ---------- README builders ----------
 
 // Strips noise from LeetCode/HackerRank HTML before writing to README.
@@ -122,52 +116,6 @@ function buildHRProblemReadme({ slug, title, difficulty, trackName, subdomainNam
   const cleaned = cleanLeetCodeHtml(bodyHtml);
   if (cleaned) md += `**Problem Description:**\n\n${cleaned}\n`;
   return md;
-}
-
-// Insert the problem into each topic section of the repo's root README, between per-platform markers.
-function updateTopicIndex(existing, label, folderPath, topics, owner, repo, branch) {
-  const START = `<!---${label} Topics Start-->`;
-  const END   = `<!---${label} Topics End-->`;
-  const displayName = folderPath.split("/").pop();
-  const ghUrl = `https://github.com/${owner}/${repo}/tree/${encodePath(branch)}/${encodePath(folderPath)}`;
-  const entry = `| [${displayName.replace(/[[\]|\\]/g, "\\$&")}](${ghUrl}) |`;
-  const tags  = topics?.length ? topics : ["Uncategorized"];
-
-  let content = existing || "";
-  if (!content.includes(START)) {
-    // Bootstrap the managed section on a fresh or unmanaged README
-    content = content.trimEnd();
-    content += `${content ? "\n\n" : ""}${START}\n# ${label} Topics\n${END}\n`;
-  }
-
-  const startIdx = content.indexOf(START);
-  const endIdx   = content.indexOf(END);
-  const before   = content.slice(0, startIdx);
-  let   managed  = content.slice(startIdx + START.length, endIdx);
-  const after    = content.slice(endIdx + END.length);
-
-  let lines = managed.split("\n");
-
-  for (const tag of tags) {
-    const header = `## ${tag}`;
-    let headerIdx = lines.findIndex((l) => l.trim() === header);
-
-    if (headerIdx === -1) {
-      while (lines.length && lines[lines.length - 1].trim() === "") lines.pop();
-      lines.push("", header, "|  |", "| ------- |", entry, "");
-    } else {
-      let sectionEnd = lines.length;
-      for (let i = headerIdx + 1; i < lines.length; i++) {
-        if (/^##\s/.test(lines[i])) { sectionEnd = i; break; }
-      }
-      if (lines.slice(headerIdx, sectionEnd).some((l) => l.includes(`/${encodePath(displayName)})`))) continue;
-      let insertIdx = sectionEnd;
-      while (insertIdx > headerIdx + 1 && lines[insertIdx - 1].trim() === "") insertIdx--;
-      lines.splice(insertIdx, 0, entry);
-    }
-  }
-
-  return before + START + lines.join("\n") + END + after;
 }
 
 function sanitize(name) {
@@ -334,9 +282,8 @@ async function ghFetch(path, opts = {}) {
 }
 
 // Each segment of the path must be encoded separately so slashes are preserved.
-// Parentheses are encoded too so paths stay valid inside Markdown link targets.
 function encodePath(p) {
-  return p.split("/").map((s) => encodeURIComponent(s).replace(/\(/g, "%28").replace(/\)/g, "%29")).join("/");
+  return p.split("/").map(encodeURIComponent).join("/");
 }
 
 function padId(n) {
@@ -377,13 +324,6 @@ async function listDir(base, branch, dirPath) {
   return Array.isArray(data) ? data : [];
 }
 
-// Returns { content, sha } or null if the file does not exist.
-async function getFile(base, branch, filePath) {
-  const data = await ghJson(`${base}/contents/${encodePath(filePath)}?ref=${encodeURIComponent(branch)}`, {}, [404]);
-  if (!data || Array.isArray(data)) return null;
-  return { content: b64DecodeUnicode(data.content.replace(/\s/g, "")), sha: data.sha };
-}
-
 function assertSafePath(filePath) {
   if (filePath.split("/").some((seg) => seg === "" || seg === "." || seg === "..")) {
     throw new Error(`Refusing unsafe repository path: ${filePath}`);
@@ -419,7 +359,6 @@ async function commitFiles(base, branch, files, message) {
 async function commitFilesOneByOne(base, branch, files, message) {
   for (const f of files) {
     const body = { message, content: b64EncodeUnicode(f.content), branch };
-    if (f.sha) body.sha = f.sha;
     await ghJson(`${base}/contents/${encodePath(f.path)}`, jsonBody("PUT", body));
   }
   return null;
@@ -479,7 +418,6 @@ const PLATFORM_DEFS = {
       return {
         dir: `Solutions/${prefix}`,
         prefix,
-        topics: p.topicTags || [],
         commitMessage: `Time: ${rt} (${rtPct}%) | Space: ${mem} (${memPct}%) - CodeHub Sync`,
         readme: () => buildProblemReadme({
           folderName: prefix, questionId: paddedId, slug, title,
@@ -494,8 +432,6 @@ const PLATFORM_DEFS = {
 
   GeeksforGeeks: {
     popupTab: "GfG",
-    // GFG and HackerRank repos are already organised by topic/track folders, so no root README index.
-    topicIndex: false,
     target(p) {
       const slug = sanitize(p.problemSlug || "untitled");
       const title = p.problemTitle || slug;
@@ -518,7 +454,6 @@ const PLATFORM_DEFS = {
 
   HackerRank: {
     popupTab: "HR",
-    topicIndex: false,
     target(p) {
       const slug = p.problemSlug || "untitled";
       const title = p.problemTitle || slug;
@@ -570,12 +505,6 @@ async function pushSolution(payload) {
   const changes = [{ path: filePath, content: payload.code }];
   if (!dirContents.some((f) => f.name === "README.md")) {
     changes.push({ path: `${t.dir}/README.md`, content: t.readme() });
-  }
-  if (def.topicIndex !== false) {
-    const index = await getFile(base, branch, "README.md");
-    const indexContent = index?.content || "";
-    const updatedIndex = updateTopicIndex(indexContent, payload.platform, t.dir, t.topics, owner, repo, branch);
-    if (updatedIndex !== indexContent) changes.push({ path: "README.md", content: updatedIndex, sha: index?.sha });
   }
 
   await commitFiles(base, branch, changes, t.commitMessage);

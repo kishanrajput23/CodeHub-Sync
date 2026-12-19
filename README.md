@@ -45,7 +45,6 @@ Nothing is ever deleted. Identical re-submissions are silently skipped.
 | Multi-solution history | ✅ | ✅ | ✅ |
 | Duplicate submission guard | ✅ | ✅ | ✅ |
 | One commit per submission | ✅ | ✅ | ✅ |
-| Topic-indexed main README | ✅ | — | — |
 | Retry failed syncs from the popup | ✅ | ✅ | ✅ |
 | Runtime / memory in commit message | ✅ | — | — |
 | Track / subdomain folder structure | — | — | ✅ |
@@ -96,7 +95,6 @@ Solutions/
   0102-binary-tree-level-order-traversal/
     README.md
     0102-binary-tree-level-order-traversal_1.java
-README.md   ← managed topic index (Array, Dynamic Programming, …)
 ```
 
 ### GeeksforGeeks repo
@@ -130,7 +128,7 @@ SQL/
       revising-the-select-query_1.sql
 ```
 
-Each submission is written as a **single commit** containing the solution, the problem README (first time only) and, for LeetCode, the topic index update — so your history stays clean and a failed sync never leaves a half-written folder.
+Each submission is written as a **single commit** containing the solution and the problem README (first time only) — so your history stays clean and a failed sync never leaves a half-written folder. The repo's own root `README.md` is never touched, so you can write whatever you like there.
 
 ---
 
@@ -171,32 +169,6 @@ If a sync fails (network issue, GitHub error, missing settings), the toolbar ico
 
 ### Updating
 Pull the latest code (or download the new release ZIP), then click **reload** on CodeHub Sync in `chrome://extensions`. Any LeetCode / GeeksforGeeks / HackerRank tabs that were already open show a notice with a **Refresh** button — refresh them before submitting.
-
----
-
-## LeetCode Topic Index
-
-After each LeetCode push, the repo's root `README.md` is updated between managed markers:
-
-```markdown
-<!---LeetCode Topics Start-->
-# LeetCode Topics
-
-## Array
-|  |
-| ------- |
-| [0001-two-sum](https://github.com/you/repo/tree/main/Solutions/0001-two-sum) |
-
-## Dynamic Programming
-|  |
-| ------- |
-| [0070-climbing-stairs](https://github.com/you/repo/tree/main/Solutions/0070-climbing-stairs) |
-<!---LeetCode Topics End-->
-```
-
-Problems are filed under every topic tag they carry. Anything you write outside the markers is left untouched, and existing entries are never removed.
-
-GeeksforGeeks and HackerRank repos don't get an index — they're already organised into topic / track folders, and their root `README.md` is never touched.
 
 ---
 
