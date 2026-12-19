@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Syntax check
+        run: for f in background.js popup.js content/*.js tests/*.js; do node --check "$f"; done
+
+      - name: Check manifest and package versions match
+        run: |
+          m=$(node -p "require('./manifest.json').version")
+          p=$(node -p "require('./package.json').version")
+          [ "$m" = "$p" ] || { echo "manifest.json ($m) and package.json ($p) versions differ"; exit 1; }
+
+      - name: Tests
+        run: npm test

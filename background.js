@@ -130,7 +130,7 @@ function updateTopicIndex(existing, label, folderPath, topics, owner, repo, bran
   const END   = `<!---${label} Topics End-->`;
   const displayName = folderPath.split("/").pop();
   const ghUrl = `https://github.com/${owner}/${repo}/tree/${encodePath(branch)}/${encodePath(folderPath)}`;
-  const entry = `| [${displayName}](${ghUrl}) |`;
+  const entry = `| [${displayName.replace(/[[\]|\\]/g, "\\$&")}](${ghUrl}) |`;
   const tags  = topics?.length ? topics : ["Uncategorized"];
 
   let content = existing || "";
