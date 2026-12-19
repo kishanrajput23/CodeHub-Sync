@@ -44,8 +44,10 @@ Nothing is ever deleted. Identical re-submissions are silently skipped.
 | Difficulty & topic tags | ✅ | ✅ | ✅ |
 | Multi-solution history | ✅ | ✅ | ✅ |
 | Duplicate submission guard | ✅ | ✅ | ✅ |
-| Runtime / memory in commit message | ✅ | — | — |
+| One commit per submission | ✅ | ✅ | ✅ |
 | Topic-indexed main README | ✅ | — | — |
+| Retry failed syncs from the popup | ✅ | ✅ | ✅ |
+| Runtime / memory in commit message | ✅ | — | — |
 | Track / subdomain folder structure | — | — | ✅ |
 
 ---
@@ -54,13 +56,11 @@ Nothing is ever deleted. Identical re-submissions are silently skipped.
 
 The extension runs two content scripts per platform, one in the **page's own JavaScript context** (to intercept network calls before they leave the browser) and one in the **isolated extension context** (to hand the result to the background service worker, which talks to GitHub). The two communicate over a private channel that other scripts on the page can't read or forge. No polling for verdict banners.
 
-<video>https://drive.google.com/file/d/1llN7NchTzRf-XPlQu1pwOXSDMHs6jGwH/view?usp=sharing</video>
-
 ### LeetCode
 Intercepts the `/graphql` and submission fetch calls directly. Captures the exact code you submitted along with runtime percentile, memory percentile, difficulty, and topic tags. Pushes under `Solutions/{padded-id}-{slug}/`.
 
 ### GeeksforGeeks
-Intercepts XHR and fetch calls to GFG's `practiceapi` endpoints. Detects acceptance via the result payload (`view_mode === "correct"` or `sub_status === 1`). Topic tags, difficulty, description and expected complexities are read from GFG's problem API, so it works no matter which tab (Problem, Editorial, Comments, Submissions) is open when you submit. Selects the primary topic folder using a 60+ entry priority list (Dynamic Programming beats Arrays, Sliding Window beats Searching, etc.).
+Intercepts XHR and fetch calls to GFG's `practiceapi` endpoints. Captures the exact code and language from your Submit request, and detects acceptance via the result payload (`view_mode === "correct"` or `sub_status === 1`). Topic tags, difficulty, description and expected complexities are read from GFG's problem API, so it works no matter which tab (Problem, Editorial, Comments, Submissions) is open when you submit. Selects the primary topic folder using a 60+ entry priority list (Dynamic Programming beats Arrays, Sliding Window beats Searching, etc.).
 
 ### HackerRank
 Intercepts the XHR submission POST to HackerRank's REST API, extracts the submission ID, then polls the result endpoint until a terminal status arrives. Fetches challenge metadata (track, subdomain, difficulty) in the same pass, and builds the README from the problem's statement, input format, constraints and output format, with math rendered by GitHub (e.g. $1 \le t \le 100$).
@@ -130,6 +130,8 @@ SQL/
       revising-the-select-query_1.sql
 ```
 
+Each submission is written as a **single commit** containing the solution, the problem README (first time only) and, for LeetCode, the topic index update — so your history stays clean and a failed sync never leaves a half-written folder.
+
 ---
 
 ## Setup
@@ -146,10 +148,10 @@ Create one repo per platform you want to track (or reuse existing ones), e.g. `l
 ### 3. Load the extension
 Requires Chrome (or another Chromium browser) **version 111 or newer**.
 
-1. On this GitHub repo page click the green **Code** button → **Download ZIP** and extract it or run `git clone https://github.com/kishanrajput23/CodeHub-Sync.git`
+1. Download the latest `codehub-sync-vX.Y.Z.zip` from [Releases](https://github.com/kishanrajput23/CodeHub-Sync/releases/latest) and extract it, or run `git clone https://github.com/kishanrajput23/CodeHub-Sync.git`
 2. Open `chrome://extensions`
 3. Enable **Developer mode** (top-right toggle)
-4. Click **Load unpacked** → select the extracted `CodeHub-Sync` folder (the one containing `manifest.json`)
+4. Click **Load unpacked** → select the extracted folder (the one containing `manifest.json`)
 5. The CodeHub Sync icon appears in your toolbar
 
 ### 4. Configure each platform
@@ -163,10 +165,12 @@ Click the extension icon and fill in the popup:
 Click **Save Settings**. Use **Test Connection** to verify GitHub access before solving anything.
 
 ### 5. Solve and submit as normal
-Accept a solution on any supported platform. The extension intercepts the network call in the background and pushes to GitHub automatically. The popup's stats counters tick up for each successful push.
+Accept a solution on any supported platform. The extension intercepts the network call in the background and pushes to GitHub automatically. The popup shows your stats and the most recent syncs.
+
+If a sync fails (network issue, GitHub error, missing settings), the toolbar icon shows a red badge and the popup lists it under **Needs attention** — fix the cause and click **Retry**. Your solution isn't lost.
 
 ### Updating
-Pull the latest code (or download the ZIP again), click **reload** on CodeHub Sync in `chrome://extensions`, then hard-refresh (`Ctrl+Shift+R`) any open LeetCode / GeeksforGeeks / HackerRank tabs.
+Pull the latest code (or download the new release ZIP), then click **reload** on CodeHub Sync in `chrome://extensions`. Any LeetCode / GeeksforGeeks / HackerRank tabs that were already open show a notice with a **Refresh** button — refresh them before submitting.
 
 ---
 
@@ -179,16 +183,20 @@ After each LeetCode push, the repo's root `README.md` is updated between managed
 # LeetCode Topics
 
 ## Array
-| [two-sum](https://github.com/you/repo/tree/main/Solutions/0001-two-sum) |
+|  |
 | ------- |
+| [0001-two-sum](https://github.com/you/repo/tree/main/Solutions/0001-two-sum) |
 
 ## Dynamic Programming
-| [climbing-stairs](https://github.com/you/repo/tree/main/Solutions/0070-climbing-stairs) |
+|  |
 | ------- |
+| [0070-climbing-stairs](https://github.com/you/repo/tree/main/Solutions/0070-climbing-stairs) |
 <!---LeetCode Topics End-->
 ```
 
-Problems are filed under every topic tag they carry. The section is append-only — existing entries are never removed.
+Problems are filed under every topic tag they carry. Anything you write outside the markers is left untouched, and existing entries are never removed.
+
+GeeksforGeeks and HackerRank repos don't get an index — they're already organised into topic / track folders, and their root `README.md` is never touched.
 
 ---
 
@@ -212,12 +220,13 @@ Any language accepted by the platform is handled. File extension is derived from
 
 | Symptom | Fix |
 |---|---|
-| Nothing pushed after Accepted | Open DevTools on the problem page → Console tab → look for `[CodeHub Sync]` errors |
-| Solution pushed on old tab but nothing happens | Hard refresh the tab (`Ctrl+Shift+R`) after reloading the extension — old content scripts don't auto-update |
-| `Missing GitHub settings` error | Open popup → check the correct platform tab has Owner/Repo/Branch filled in |
-| `UPSERT_FILE_FAILED_422` | A file with the same name already exists on the branch (e.g. it was added outside the extension) — resubmit; the next free number is used. If it persists, open an issue with the full error |
-| `UPSERT_FILE_FAILED_5xx` | GitHub-side error. The extension already retries twice — check [githubstatus.com](https://www.githubstatus.com/) and resubmit later |
-| `Rejected: submission did not come from the platform's site` | The push didn't originate from the matching platform tab — reload the extension and hard-refresh the tab |
+| Nothing pushed after Accepted | Open the popup — check **Recent syncs** / **Needs attention** for the reason. For more detail, open DevTools on the problem page → Console |
+| Notice says "CodeHub Sync was updated" | Click **Refresh** on the notice (or `Ctrl+Shift+R`) — tabs opened before an update still run the old scripts |
+| `Missing GitHub settings` error | Open popup → fill in Owner/Repo/Branch on the correct platform tab → **Save Settings** → **Retry** the failed sync |
+| `GitHub API error 401` | Token expired or invalid — create a new one, save it in the popup, then **Retry** |
+| `GitHub API error 403` / `404` | Token can't write to that repo — check it has **Contents: Read and write** on the repo, and that Owner/Repo/Branch are correct (use **Test Connection**) |
+| `GitHub API error 5xx` | GitHub-side error. The extension already retries twice — check [githubstatus.com](https://www.githubstatus.com/) and **Retry** later |
+| `Rejected: submission did not come from the platform's site` | The push didn't originate from the matching platform tab — reload the extension and refresh the tab |
 | Stats counter not incrementing | Open `chrome://extensions` → find CodeHub Sync → click **service worker** → check background console |
 | GFG solution filed under wrong topic | The problem's tags didn't match the priority list — open an issue with the problem URL |
 | HackerRank: nothing after Accepted | Check Network tab — filter `submissions` — confirm the POST is `xhr` type and URL matches `/rest/contests/.../submissions` |
@@ -226,11 +235,23 @@ Any language accepted by the platform is handled. File extension is derived from
 
 ## Privacy & Security
 
-- Your GitHub token is stored only in `chrome.storage.sync` (encrypted by Chrome, synced to your signed-in Google account).
+- Your GitHub token is stored only on this device (`chrome.storage.local`) — it is not synced to your Google account.
 - The token is sent **only** to `api.github.com` — never to any third-party server.
 - No analytics, no tracking. Besides GitHub's API, the only network calls are to the coding platform's own APIs (from the platform tab) to read problem details.
 - Other scripts on the platform pages (ads, analytics) cannot trigger commits: content scripts talk over a private channel, and the background worker only accepts pushes from the matching platform's site.
 - All source code is in this repo — nothing is minified or obfuscated.
+
+---
+
+## Development
+
+No build step and no dependencies. Load the folder with **Load unpacked** and edit away.
+
+```bash
+npm test   # Node 22+, runs tests/*.test.js with Node's built-in test runner
+```
+
+CI runs the same checks on every push and pull request. See [CONTRIBUTING.md](CONTRIBUTING.md) for the architecture and contribution guide.
 
 ## 🙋‍♂️ Author
 

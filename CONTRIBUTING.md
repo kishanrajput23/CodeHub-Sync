@@ -29,25 +29,31 @@ and make a meaningful contribution.
 3. Open the extension popup, paste your GitHub token, and configure a **test repository**
    (do not test against your real solutions repo) for each platform tab you plan to work on.
 4. After making changes to any file, go back to `chrome://extensions` and click the **reload** icon
-   on the CodeHub Sync card to pick up your changes. For content script changes, also hard-refresh
-   (`Ctrl+Shift+R`) the platform tab (LeetCode / GeeksforGeeks / HackerRank).
+   on the CodeHub Sync card to pick up your changes. Open platform tabs then show a notice — click
+   **Refresh** (or `Ctrl+Shift+R`) before testing content-script changes.
+5. Run the automated tests (Node 22+, no `npm install` needed):
+   ```bash
+   npm test
+   ```
 
 ---
 
 ## Project Structure
 
 ```
-background.js           # Service worker — GitHub API calls, README generation, push logic
-popup.html/js/css       # Extension popup UI — settings, stats
+background.js           # Service worker — GitHub API calls, README generation, push pipeline, retry queue
+popup.html/js/css       # Extension popup UI — settings, stats, recent/failed syncs
 manifest.json           # Manifest V3 config — permissions, content script registration
 content/
   channel.js            # Isolated world — private bridge ↔ content-script channel (see below)
   inject-bridge.js      # MAIN world — intercepts LeetCode GraphQL/REST calls
   leetcode.js           # Isolated world — forwards LeetCode payload to background.js
-  gfg-bridge.js         # MAIN world — intercepts GFG XHR/fetch, reads problem metadata from GFG's API
+  gfg-bridge.js         # MAIN world — captures GFG submit requests, reads problem metadata from GFG's API
   gfg.js                # Isolated world — forwards GFG payload to background.js
   hr-bridge.js          # MAIN world — intercepts HackerRank XHR/fetch, polls verdict
   hackerrank.js         # Isolated world — forwards HackerRank payload to background.js
+tests/                  # Node test runner suites + helpers (mocked chrome API, in-memory GitHub, fake DOM)
+.github/                # CI and release workflows, issue/PR templates
 ```
 
 Each platform follows the same **two-script pattern**:
@@ -63,8 +69,23 @@ Each platform follows the same **two-script pattern**:
 > at `document_start`, before page scripts run (`content/channel.js` and the top of each bridge).
 > `background.js` also rejects pushes that don't come from the matching platform's site.
 
-`background.js` is the only place that talks to the GitHub REST API — it decides the folder
-structure, builds READMEs, handles duplicate detection, and commits files.
+`background.js` is the only place that talks to the GitHub REST API. Each platform is a small entry
+in `PLATFORM_DEFS` (folder, file prefix, README builder, commit message); `pushSolution()` does the
+rest the same way for every platform — duplicate detection against the repo, numbering, the topic
+index in the root README (skipped for platforms with `topicIndex: false`, currently GeeksforGeeks and HackerRank), and
+writing everything as **one commit** through the Git Data API.
+
+### Adding a platform
+
+1. Add a `<name>-bridge.js` (MAIN world) that detects accepted submissions and sends the payload over
+   the private channel (copy the channel setup at the top of an existing bridge).
+2. Add a `<name>.js` (isolated world) that opens the channel with `openCodehubChannel()` and sends
+   `PUSH_SOLUTION` to the background.
+3. Register both in `manifest.json` at `document_start` (`channel.js` before the isolated script) and
+   add the site to `host_permissions`.
+4. Add an entry to `PLATFORM_DEFS`, `PLATFORM_HOSTS` and `PLATFORM_PREFIX` in `background.js`, and a
+   tab in the popup.
+5. Add tests in `tests/`.
 
 ---
 
@@ -74,10 +95,11 @@ structure, builds READMEs, handles duplicate detection, and commits files.
    or pick any open bug/feature you'd like to work on.
 2. **Comment on the issue** before starting, so two people don't end up working on the same thing.
 3. **Create a branch** off `main` with a descriptive name, e.g. `fix/hackerrank-mathjax-readme`.
-4. **Make your changes**, following the conventions below.
-5. **Test manually** on the real platform (LeetCode/GFG/HackerRank) against your test repo —
-   there is currently no automated test suite, so manual verification is required.
-6. **Open a Pull Request** against `main`, referencing the issue it fixes (e.g. `Fixes #12`).
+4. **Make your changes**, following the conventions below, and add or update tests in `tests/`.
+5. **Run `npm test`**, then **test manually** on the real platform (LeetCode/GFG/HackerRank) against
+   your test repo — the tests mock the browser and GitHub, so a real submission is still needed.
+6. **Open a Pull Request** against `main`, referencing the issue it fixes (e.g. `Fixes #12`). The PR
+   template has a short checklist, and CI runs the tests automatically.
 
 ---
 
@@ -96,21 +118,25 @@ structure, builds READMEs, handles duplicate detection, and commits files.
 
 ## Reporting Bugs
 
-When filing a bug report, please include:
+Use the **Bug report** issue template — it asks for the platform, steps to reproduce, expected vs.
+actual result, console output, and versions. The popup's **Recent syncs** / **Needs attention**
+message is often the quickest clue. Never paste your GitHub token.
 
-- Which platform (LeetCode / GeeksforGeeks / HackerRank)
-- Steps to reproduce
-- What you expected vs. what actually happened
-- Console output/errors from the relevant tab (`F12` → Console) and from the extension's
-  service worker console (`chrome://extensions` → CodeHub Sync → "service worker" link)
-- A link to the problem you tested with, if relevant
+---
+
+## Releasing (maintainers)
+
+1. Bump `version` in both `manifest.json` and `package.json` (CI checks they match) and commit.
+2. Push a tag `vX.Y.Z` and publish a GitHub release from it.
+3. The release workflow attaches `codehub-sync-vX.Y.Z.zip` (runtime files only) to the release — the
+   same ZIP can be uploaded to the Chrome Web Store.
 
 ---
 
 ## Suggesting Features
 
-Feature requests are welcome — open an issue describing the use case and, if possible, how it
-would fit into the existing architecture (popup vs. background vs. content script).
+Feature requests are welcome — use the **Feature request** issue template and, if possible, describe
+how it would fit into the existing architecture (popup vs. background vs. content script).
 
 ---
 

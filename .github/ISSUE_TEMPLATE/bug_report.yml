@@ -1,0 +1,54 @@
+name: Bug report
+description: Something isn't syncing or is syncing incorrectly
+labels: [bug]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options:
+        - LeetCode
+        - GeeksforGeeks
+        - HackerRank
+        - Popup / settings
+    validations:
+      required: true
+  - type: input
+    id: problem
+    attributes:
+      label: Problem URL
+      placeholder: https://leetcode.com/problems/two-sum/
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the problem on the Editorial tab
+        2. Submit an accepted solution
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. actual result
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console output
+      description: |
+        Problem tab: F12 → Console (look for "CodeHub").
+        Background: chrome://extensions → CodeHub Sync → "service worker" → Console.
+        The popup's "Recent syncs" / "Needs attention" message also helps.
+        Remove your GitHub token if it appears anywhere.
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Extension and Chrome version
+      placeholder: "CodeHub Sync 1.1.0, Chrome 131"
+    validations:
+      required: true

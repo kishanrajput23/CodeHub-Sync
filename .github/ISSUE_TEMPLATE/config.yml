@@ -1,0 +1,6 @@
+# Blank issues stay enabled for questions (see CONTRIBUTING.md).
+blank_issues_enabled: true
+contact_links:
+  - name: Contributing guide
+    url: https://github.com/kishanrajput23/CodeHub-Sync/blob/main/CONTRIBUTING.md
+    about: Setup, architecture, tests and how to add a platform.
