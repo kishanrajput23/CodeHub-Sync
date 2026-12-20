@@ -189,11 +189,11 @@ function makeDocument(extra = {}) {
 }
 
 // Runs channel.js + a platform content script in an "isolated world"; returns messages sent to the background.
-function loadIsolated(file, document) {
+function loadIsolated(file, document, { stale = false } = {}) {
   const sent = [];
   const ctx = vm.createContext({
     document, console, setTimeout: fastTimeout, JSON,
-    chrome: { runtime: { sendMessage: (m, cb) => { sent.push(m); cb && cb({ ok: true, filePath: "x" }); }, onMessage: { addListener() {} } } },
+    chrome: { runtime: { id: stale ? undefined : "test-extension", sendMessage: (m, cb) => { sent.push(m); cb && cb({ ok: true, filePath: "x" }); }, onMessage: { addListener() {} } } },
   });
   vm.runInContext(read("content/channel.js"), ctx, { filename: "channel.js" });
   vm.runInContext(read(file), ctx, { filename: file });

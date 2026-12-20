@@ -125,6 +125,17 @@ test("channel: an unpaired channel (bridge never loaded) ignores events", async 
   assert.equal(sent.length, 0);
 });
 
+test("content script orphaned by an extension reload asks to refresh the tab", () => {
+  const document = makeDocument();
+  const node = document.createElement("codehub-channel");
+  node.dataset.name = "hr";
+  document.documentElement.appendChild(node);
+  const sent = loadIsolated("content/hackerrank.js", document, { stale: true });
+  node.dispatchEvent(new CustomEvent("codehub-msg", { detail: JSON.stringify({ __codehub: "HR_SUBMISSION", challengeSlug: "x", code: "x" }) }));
+  assert.equal(sent.length, 0);
+  assert.match(document.body.children.at(-1).textContent, /refresh this tab/);
+});
+
 // ---------- LeetCode ----------
 function setupLeetCode() {
   let respond;
