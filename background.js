@@ -541,7 +541,8 @@ async function pushSolution(payload) {
 
   await commitFiles(base, branch, changes, t.commitMessage);
   await bumpStats(payload.platform);
-  return { ok: true, filePath, solutionNumber: nextNum };
+  const url = `https://github.com/${owner}/${repo}/blob/${encodeURIComponent(branch)}/${filePath.split("/").map(encodeURIComponent).join("/")}`;
+  return { ok: true, filePath, url, solutionNumber: nextNum };
 }
 
 // Pushes run one at a time so concurrent submissions can't race on file numbering or the main README.
@@ -571,7 +572,7 @@ async function recordResult(payload, result) {
   const status = !result.ok ? "failed" : result.skipped ? "skipped" : "pushed";
   syncHistory.unshift({
     at: Date.now(), ...describe(payload), status,
-    filePath: result.filePath || "", message: result.error || result.reason || "",
+    filePath: result.filePath || "", url: result.url || "", message: result.error || result.reason || "",
   });
   await chrome.storage.local.set({ syncHistory: syncHistory.slice(0, HISTORY_LIMIT) });
 }

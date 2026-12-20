@@ -7,17 +7,17 @@
 </head>
 <body>
   <header class="header">
-    <img src="icons/icon48.png" alt="logo" />
+    <img src="icons/icon48.png" alt="" />
     <div>
       <h1>CodeHub <span>Sync</span></h1>
-      <p id="tab-status"></p>
+      <p id="tab-status" role="status" aria-live="polite"></p>
     </div>
   </header>
 
-  <section class="stats">
-    <div class="stat"><span id="stat-leetcode">0</span><label>LeetCode</label></div>
-    <div class="stat"><span id="stat-gfg">0</span><label>GfG</label></div>
-    <div class="stat"><span id="stat-hr">0</span><label>HackerRank</label></div>
+  <section class="stats" aria-label="Synced solutions">
+    <a class="stat" data-platform="lc" target="_blank" rel="noopener"><span id="stat-lc">0</span><small>LeetCode</small></a>
+    <a class="stat" data-platform="gfg" target="_blank" rel="noopener"><span id="stat-gfg">0</span><small>GfG</small></a>
+    <a class="stat" data-platform="hr" target="_blank" rel="noopener"><span id="stat-hr">0</span><small>HackerRank</small></a>
   </section>
 
   <section class="syncs">
@@ -30,38 +30,47 @@
     <p id="history-empty" class="sync-empty">No syncs yet — submit an accepted solution.</p>
   </section>
 
-  <form id="settings-form">
-    <label>GitHub Token <span class="hint-inline">(shared across all platforms)</span>
-      <input type="password" id="githubToken" placeholder="ghp_xxx..." autocomplete="off" />
-    </label>
+  <details id="settings" class="settings">
+    <summary>⚙ Settings</summary>
+    <form id="settings-form" novalidate>
+      <label for="githubToken" class="label-inline">GitHub Token <span class="hint-inline">(shared across all platforms)</span></label>
+      <div class="token-row">
+        <input type="password" id="githubToken" placeholder="github_pat_…" autocomplete="off" spellcheck="false" />
+        <button type="button" id="token-toggle" class="icon-btn" aria-label="Show token" aria-pressed="false">👁</button>
+      </div>
+      <a class="hint-link" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Create a token ↗</a>
 
-    <div class="platform-tabs">
-      <button type="button" class="tab active" data-platform="lc" data-name="LeetCode">LeetCode</button>
-      <button type="button" class="tab" data-platform="gfg" data-name="GfG">GfG</button>
-      <button type="button" class="tab" data-platform="hr" data-name="HackerRank">HR</button>
-    </div>
-    <p class="platform-label" id="platform-label">LeetCode Repository</p>
+      <div class="platform-tabs" role="tablist" aria-label="Platform">
+        <button type="button" class="tab" role="tab" id="tab-lc" aria-controls="platform-panel" data-platform="lc"><i class="dot" aria-hidden="true"></i>LeetCode</button>
+        <button type="button" class="tab" role="tab" id="tab-gfg" aria-controls="platform-panel" data-platform="gfg"><i class="dot" aria-hidden="true"></i>GfG</button>
+        <button type="button" class="tab" role="tab" id="tab-hr" aria-controls="platform-panel" data-platform="hr"><i class="dot" aria-hidden="true"></i>HR</button>
+      </div>
 
-    <label>Owner
-      <input type="text" id="platform-owner" placeholder="your-github-username" />
-    </label>
-    <label>Repository
-      <input type="text" id="platform-repo" placeholder="e.g. leetcode-solutions" />
-    </label>
-    <label>Branch
-      <input type="text" id="platform-branch" placeholder="main" />
-    </label>
+      <div id="platform-panel" class="platform-panel" role="tabpanel">
+        <p class="platform-label" id="platform-label">LeetCode Repository</p>
+        <label>Owner
+          <input type="text" id="platform-owner" placeholder="your-github-username (or paste the repo URL)" spellcheck="false" />
+        </label>
+        <label>Repository
+          <input type="text" id="platform-repo" placeholder="e.g. leetcode-solutions" spellcheck="false" />
+        </label>
+        <label>Branch
+          <input type="text" id="platform-branch" placeholder="main" spellcheck="false" />
+        </label>
+      </div>
 
-    <div class="btn-row">
-      <button type="submit">Save Settings</button>
-      <button type="button" id="test-btn">Test Connection</button>
-    </div>
-    <p id="save-status"></p>
-  </form>
+      <div class="btn-row">
+        <button type="submit">Save Settings</button>
+        <button type="button" id="test-btn">Test Connection</button>
+      </div>
+      <p id="save-status" role="status" aria-live="polite"></p>
+    </form>
+  </details>
 
   <footer class="footer">
     Token needs <code>Contents: Read and write</code> on your solution repos — stored only on this device,
     and only ever sent to <code>api.github.com</code>.
+    <span id="version" class="version"></span>
   </footer>
 
   <script src="popup.js"></script>

@@ -228,6 +228,7 @@ test("failed pushes are saved for retry, shown in history and badge, and can be 
   state = await bg.popup({ type: "GET_SYNC_STATE" });
   assert.equal(state.failed.length, 0);
   assert.equal(state.history[0].status, "pushed");
+  assert.equal(state.history[0].url, `https://github.com/o/r/blob/main/${state.history[0].filePath}`);
   assert.equal(bg.badge.text, "");
 });
 
