@@ -15,7 +15,7 @@
   <img src="https://visitor-badge.laobi.icu/badge?page_id=kishanrajput23.CodeHub-Sync" alt="Visitors" />
 </p>
 
-<img width="1536" height="1024" alt="CodeHub Sync" src="https://github.com/kishanrajput23/CodeHub-Sync/blob/main/Assets/CodeHub%20Sync.png" />
+<img width="1536" height="1024" alt="CodeHub Sync" src="docs/assets/CodeHub%20Sync.png" />
 
 ---
 

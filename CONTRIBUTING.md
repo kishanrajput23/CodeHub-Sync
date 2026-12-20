@@ -55,6 +55,7 @@ content/
   hr-bridge.js          # MAIN world — intercepts HackerRank XHR/fetch, polls verdict
   hackerrank.js         # Isolated world — forwards HackerRank payload to the service worker
 icons/                  # Extension icons
+docs/assets/            # README images and demo videos (not shipped in the extension)
 tests/                  # Node test runner suites + helpers (mocked chrome API, in-memory GitHub, fake DOM)
 .github/                # CI and release workflows, issue/PR templates
 ```
