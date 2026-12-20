@@ -41,17 +41,20 @@ and make a meaningful contribution.
 ## Project Structure
 
 ```
-background.js           # Service worker — GitHub API calls, README generation, push pipeline, retry queue
-popup.html/js/css       # Extension popup UI — settings, stats, recent/failed syncs
 manifest.json           # Manifest V3 config — permissions, content script registration
+background/
+  service-worker.js     # GitHub API calls, README generation, push pipeline, retry queue
+popup/
+  popup.html/js/css     # Extension popup UI — settings, stats, recent/failed syncs
 content/
-  channel.js            # Isolated world — private bridge ↔ content-script channel (see below)
+  channel.js            # Isolated world — private bridge ↔ content-script channel, shared toast/push helpers
   inject-bridge.js      # MAIN world — intercepts LeetCode GraphQL/REST calls
-  leetcode.js           # Isolated world — forwards LeetCode payload to background.js
+  leetcode.js           # Isolated world — forwards LeetCode payload to the service worker
   gfg-bridge.js         # MAIN world — captures GFG submit requests, reads problem metadata from GFG's API
-  gfg.js                # Isolated world — forwards GFG payload to background.js
+  gfg.js                # Isolated world — forwards GFG payload to the service worker
   hr-bridge.js          # MAIN world — intercepts HackerRank XHR/fetch, polls verdict
-  hackerrank.js         # Isolated world — forwards HackerRank payload to background.js
+  hackerrank.js         # Isolated world — forwards HackerRank payload to the service worker
+icons/                  # Extension icons
 tests/                  # Node test runner suites + helpers (mocked chrome API, in-memory GitHub, fake DOM)
 .github/                # CI and release workflows, issue/PR templates
 ```
@@ -60,16 +63,16 @@ Each platform follows the same **two-script pattern**:
 - A `*-bridge.js` script runs in the page's own JS context (`world: "MAIN"`) to intercept network
   calls before they leave the browser. It has no access to `chrome.runtime`.
 - A paired isolated-world script (`leetcode.js`, `gfg.js`, `hackerrank.js`) receives messages
-  from the bridge over a private channel and forwards a clean payload to `background.js` via
+  from the bridge over a private channel and forwards a clean payload to the service worker via
   `chrome.runtime.sendMessage`.
 
 > **Do not use `window.postMessage` between the bridge and the content script.** Any script on the
 > page (ads, analytics) can read and forge those messages, which would let it commit arbitrary files
 > to the user's repo. Both sides instead share a detached `<codehub-channel>` DOM node that is set up
 > at `document_start`, before page scripts run (`content/channel.js` and the top of each bridge).
-> `background.js` also rejects pushes that don't come from the matching platform's site.
+> The service worker also rejects pushes that don't come from the matching platform's site.
 
-`background.js` is the only place that talks to the GitHub REST API. Each platform is a small entry
+`background/service-worker.js` is the only place that talks to the GitHub REST API. Each platform is a small entry
 in `PLATFORM_DEFS` (folder, file prefix, README builder, commit message); `pushSolution()` does the
 rest the same way for every platform — duplicate detection against the repo, numbering, and
 writing everything as **one commit** through the Git Data API.
@@ -82,7 +85,7 @@ writing everything as **one commit** through the Git Data API.
    `PUSH_SOLUTION` to the background.
 3. Register both in `manifest.json` at `document_start` (`channel.js` before the isolated script) and
    add the site to `host_permissions`.
-4. Add an entry to `PLATFORM_DEFS`, `PLATFORM_HOSTS` and `PLATFORM_PREFIX` in `background.js`, and a
+4. Add an entry to `PLATFORM_DEFS`, `PLATFORM_HOSTS` and `PLATFORM_PREFIX` in `background/service-worker.js`, and a
    tab in the popup.
 5. Add tests in `tests/`.
 
@@ -111,7 +114,7 @@ writing everything as **one commit** through the Git Data API.
 - Avoid adding new npm dependencies unless there's no reasonable alternative — this is a
   dependency-free extension by design.
 - When touching platform-specific logic, change only the file(s) for that platform unless the
-  fix is in shared code (`background.js`).
+  fix is in shared code (`background/service-worker.js`, `content/channel.js`).
 
 ---
 

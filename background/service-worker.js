@@ -1,4 +1,4 @@
-// background.js — the brain of the extension.
+// Service worker — the brain of the extension.
 // Every content script sends a PUSH_SOLUTION message here; this file talks to
 // the GitHub REST API and decides where/how to save the file.
 

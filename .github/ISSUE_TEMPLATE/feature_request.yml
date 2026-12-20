@@ -12,7 +12,7 @@ body:
     id: proposal
     attributes:
       label: Proposed solution
-      description: If you have an idea of where it fits (popup, background.js, a content script), mention it.
+      description: If you have an idea of where it fits (popup, service worker, a content script), mention it.
     validations:
       required: true
   - type: textarea

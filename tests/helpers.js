@@ -117,7 +117,7 @@ function makeGitHub({ fail500Times = 0, files: initial = {}, empty = false } = {
   };
 }
 
-// ---------- background.js ----------
+// ---------- background service worker ----------
 function storageArea(obj) {
   return {
     data: obj,
@@ -153,7 +153,7 @@ function loadBackground(gh, { sync, local, tabs = [] } = {}) {
     chrome, fetch: gh.fetch, TextEncoder, crypto: crypto.webcrypto, btoa, atob, URL, console,
     setTimeout: fastTimeout,
   });
-  vm.runInContext(read("background.js"), ctx, { filename: "background.js" });
+  vm.runInContext(read("background/service-worker.js"), ctx, { filename: "service-worker.js" });
 
   const call = (message, sender) => new Promise((resolve) => {
     if (listeners.message(message, sender, resolve) !== true) setTimeout(() => resolve(undefined), 0);

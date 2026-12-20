@@ -19,7 +19,7 @@ jobs:
           node-version: 22
 
       - name: Syntax check
-        run: for f in background.js popup.js content/*.js tests/*.js; do node --check "$f"; done
+        run: for f in background/*.js popup/*.js content/*.js tests/*.js; do node --check "$f"; done
 
       - name: Check manifest and package versions match
         run: |

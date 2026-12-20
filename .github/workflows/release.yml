@@ -21,7 +21,7 @@ jobs:
           [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "manifest.json version v$v does not match tag $GITHUB_REF_NAME"; exit 1; }
 
       - name: Build extension ZIP
-        run: zip -r "codehub-sync-$GITHUB_REF_NAME.zip" manifest.json background.js popup.html popup.css popup.js content icons LICENSE
+        run: zip -r "codehub-sync-$GITHUB_REF_NAME.zip" manifest.json background popup content icons LICENSE
 
       - name: Attach ZIP to the release
         env:
