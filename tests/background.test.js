@@ -134,6 +134,51 @@ test("HackerRank README is built from raw fields so math and constraints render"
   assert.doesNotMatch(md, /<svg/);
 });
 
+test("HackerRank README keeps sample input/output and math-free explanations from body_html", async () => {
+  const bg = loadBackground(makeGitHub());
+  const style = "<style id=\"MathJax_SVG_styles\">.MathJax_SVG {display: inline}</style><svg style=\"display: none;\"><defs id=\"MathJax_SVG_glyphs\"></defs></svg>";
+  const section = (kind, title, body) =>
+    `<div class='challenge_${kind}'><div class='msB challenge_${kind}_title'><p><strong>${title}</strong></p></div>` +
+    `<div class='msB challenge_${kind}_body'><div class='hackdown-content'>${style}${body}</div></div></div>`;
+  const bodyHtml =
+    section("sample_input", "Sample Input 0", "<pre><code>0 3 4 2\na &lt; b &amp;&amp; c\n</code></pre>") +
+    section("sample_output", "Sample Output 0", "<pre><code>YES\n</code></pre>") +
+    section("explanation", "Explanation 0", "<p>The kangaroos meet after 4 jumps.</p>") +
+    section("sample_input", "Sample Input 1", "<pre><code>0 2 5 3\n</code></pre>") +
+    section("explanation", "Explanation 1", "<p>Never meet because <span class=\"MathJax_SVG\" id=\"MathJax-Element-3-Frame\"><svg><path d=\"M1\"/></svg></span> is larger.</p>");
+  const md = bg.ctx.buildHRProblemReadme({ slug: "kangaroo", title: "Kangaroo", bodyHtml, constraints: "$0 \\le x1 < x2 \\le 10000$" });
+
+  assert.ok(md.includes("**Sample Input 0:**\n\n```\n0 3 4 2\na < b && c\n```"), "sample input as a decoded code block");
+  assert.ok(md.includes("**Sample Output 0:**\n\n```\nYES\n```"));
+  assert.ok(md.includes("**Explanation 0:**\n\n<p>The kangaroos meet after 4 jumps.</p>"), "math-free explanation kept");
+  assert.ok(md.includes("**Sample Input 1:**"));
+  assert.ok(!md.includes("Explanation 1"), "explanation with rendered math is skipped");
+  assert.ok(md.indexOf("**Constraints:**") < md.indexOf("**Sample Input 0:**"), "examples come after the raw sections");
+  assert.doesNotMatch(md, /<style|<svg|MathJax/);
+});
+
+test("HackerRank samples written as <pre> with <span> lines (no <code>) are kept too", async () => {
+  const bg = loadBackground(makeGitHub());
+  const bodyHtml =
+    "<div class='challenge_sample_input'><div class='msB challenge_sample_input_title'><p><strong>Sample Input 0</strong></p></div>" +
+    "<div class='msB challenge_sample_input_body'><div class='hackdown-content'><div><pre><span></span><span>10</span>\n<span>15</span>\n</pre></div>\n</div></div></div>" +
+    "<div class='challenge_sample_output'><div class='msB challenge_sample_output_title'><p><strong>Sample Output 0</strong></p></div>" +
+    "<div class='msB challenge_sample_output_body'><div class='hackdown-content'><div><pre><span>7</span>\n</pre></div>\n</div></div></div>";
+  const md = bg.ctx.buildHRProblemReadme({ slug: "maximizing-xor", title: "Maximizing XOR", bodyHtml, problemStatement: "Given two integers." });
+  assert.ok(md.includes("**Sample Input 0:**\n\n```\n10\n15\n```"), md);
+  assert.ok(md.includes("**Sample Output 0:**\n\n```\n7\n```"), md);
+});
+
+test("HackerRank samples written as paragraphs with inline code are kept as HTML", async () => {
+  const bg = loadBackground(makeGitHub());
+  const bodyHtml =
+    "<div class='challenge_sample_input'><div class='msB challenge_sample_input_title'><p><strong>Sample Input</strong></p></div>" +
+    "<div class='msB challenge_sample_input_body'><div class='hackdown-content'><p><strong>Sample Input 0</strong></p>\n<p><code>We promptly judged antique ivory buckles</code></p>\n<p><strong>Sample Output 0</strong></p>\n<p><code>pangram</code></p></div></div></div>";
+  const md = bg.ctx.buildHRProblemReadme({ slug: "pangrams", title: "Pangrams", bodyHtml, problemStatement: "Check the sentence." });
+  assert.ok(md.includes("**Sample Input:**\n\n<p><strong>Sample Input 0</strong></p>"), md);
+  assert.ok(md.includes("<code>pangram</code>"), md);
+});
+
 test("GFG README lists expected complexities on separate lines after the description", async () => {
   const bg = loadBackground(makeGitHub());
   const md = bg.ctx.buildGFGProblemReadme({ slug: "s", title: "S", problemStatement: "<p>desc</p>", expectedComplexity: "Time Complexity: O(n)Auxiliary Space: O(1)" });

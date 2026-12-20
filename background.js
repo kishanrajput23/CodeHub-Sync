@@ -94,6 +94,38 @@ function buildGFGProblemReadme({ slug, title, difficulty, topicTags, problemStat
   return md;
 }
 
+const HTML_ENTITIES = { "&lt;": "<", "&gt;": ">", "&amp;": "&", "&quot;": "\"", "&#39;": "'", "&nbsp;": " " };
+function decodeEntities(s) {
+  return s.replace(/&(?:lt|gt|amp|quot|#39|nbsp);/g, (m) => HTML_ENTITIES[m]);
+}
+
+// Samples and explanations only exist in body_html, not in HackerRank's raw text fields.
+function hrExampleSections(bodyHtml) {
+  const re = /challenge_(sample_input|sample_output|explanation)_title'>([\s\S]*?)<\/div>[\s\S]*?challenge_\1_body'><div class='hackdown-content'>([\s\S]*?)<\/div><\/div><\/div>/g;
+  const out = [];
+  for (const [, kind, titleHtml, html] of (bodyHtml || "").matchAll(re)) {
+    const title = decodeEntities(titleHtml.replace(/<[^>]+>/g, "")).trim();
+    if (kind === "explanation") {
+      // Rendered MathJax can't be turned back into text; skip rather than reintroduce blank gaps.
+      if (/MathJax-Element-\d+-Frame/.test(html)) continue;
+      const text = cleanLeetCodeHtml(html);
+      if (text) out.push([title, text]);
+    } else {
+      // Samples come either as <pre><code>…</code></pre> or as <pre> with each line wrapped in <span>.
+      const pre = html.match(/<pre[^>]*>([\s\S]*?)<\/pre>/i);
+      if (pre) {
+        const text = decodeEntities(pre[1].replace(/<[^>]+>/g, "")).replace(/^\n+|\s+$/g, "");
+        out.push([title, "```\n" + text + "\n```"]);
+      } else if (!/MathJax-Element-\d+-Frame/.test(html)) {
+        // Some older problems write samples as paragraphs with inline <code> instead of a <pre> block.
+        const text = cleanLeetCodeHtml(html);
+        if (text) out.push([title, text]);
+      }
+    }
+  }
+  return out;
+}
+
 function buildHRProblemReadme({ slug, title, difficulty, trackName, subdomainName, bodyHtml, problemUrl,
                                 problemStatement, inputFormat, constraints, outputFormat }) {
   const url = problemUrl || `https://www.hackerrank.com/challenges/${slug}/problem`;
@@ -110,7 +142,7 @@ function buildHRProblemReadme({ slug, title, difficulty, trackName, subdomainNam
     ["Output Format",       outputFormat],
   ].map(([h, v]) => [h, cleanLeetCodeHtml(v)]).filter(([, v]) => v);
   if (sections.length) {
-    for (const [h, v] of sections) md += `**${h}:**\n\n${v}\n\n`;
+    for (const [h, v] of [...sections, ...hrExampleSections(bodyHtml)]) md += `**${h}:**\n\n${v}\n\n`;
     return md.trimEnd() + "\n";
   }
   const cleaned = cleanLeetCodeHtml(bodyHtml);

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CodeHub Sync",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Auto-syncs accepted submissions from LeetCode, GfG and HackerRank to your GitHub repo.",
   "minimum_chrome_version": "111",
   "icons": {
