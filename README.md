@@ -41,7 +41,8 @@ Nothing is ever deleted. Identical re-submissions are silently skipped.
 |---|:---:|:---:|:---:|
 | Accepted submission detection | ✅ | ✅ | ✅ |
 | Per-problem README with description | ✅ | ✅ | ✅ |
-| Difficulty & topic tags | ✅ | ✅ | ✅ |
+| Difficulty | ✅ | ✅ | ✅ |
+| Topic tags | ✅ | ✅ | — |
 | Multi-solution history | ✅ | ✅ | ✅ |
 | Duplicate submission guard | ✅ | ✅ | ✅ |
 | One commit per submission | ✅ | ✅ | ✅ |
@@ -153,17 +154,23 @@ Requires Chrome (or another Chromium browser) **version 111 or newer**.
 5. The CodeHub Sync icon appears in your toolbar
 
 ### 4. Configure each platform
-Click the extension icon and fill in the popup:
+Click the extension icon and open **⚙ Settings** in the popup (it opens by itself on first run):
 
-- **GitHub Token** shared across all platforms (paste once)
+<p align="center">
+  <img src="docs/assets/Popup.png" width="300" alt="CodeHub Sync popup" />
+</p>
+
+- **GitHub Token** shared across all platforms (paste once) — the **Create a token** link opens GitHub's token page
 - **LeetCode tab** → Owner / Repository / Branch
 - **GfG tab** → Owner / Repository / Branch
 - **HR tab** → Owner / Repository / Branch
 
-Click **Save Settings**. Use **Test Connection** to verify GitHub access before solving anything.
+Tip: paste a repo URL (e.g. `https://github.com/you/leetcode-solutions`) into **Owner** and both fields fill in. A green dot on a tab means that platform is configured.
+
+Click **Save Settings**. Use **Test Connection** to check the token, repo and branch before solving anything.
 
 ### 5. Solve and submit as normal
-Accept a solution on any supported platform. The extension intercepts the network call in the background and pushes to GitHub automatically. The popup shows your stats and the most recent syncs.
+Accept a solution on any supported platform. The extension intercepts the network call in the background and pushes to GitHub automatically. The popup shows your stats and the most recent syncs — click a sync to open the file on GitHub, or a stat card to open that repo.
 
 If a sync fails (network issue, GitHub error, missing settings), the toolbar icon shows a red badge and the popup lists it under **Needs attention** — fix the cause and click **Retry**. Your solution isn't lost.
 
@@ -194,6 +201,7 @@ Any language accepted by the platform is handled. File extension is derived from
 |---|---|
 | Nothing pushed after Accepted | Open the popup — check **Recent syncs** / **Needs attention** for the reason. For more detail, open DevTools on the problem page → Console |
 | Notice says "CodeHub Sync was updated" | Click **Refresh** on the notice (or `Ctrl+Shift+R`) — tabs opened before an update still run the old scripts |
+| Toast says "refresh this tab and submit again" | The extension was updated or reloaded after this tab was opened. Refresh the tab (`Ctrl+Shift+R`) and submit again |
 | `Missing GitHub settings` error | Open popup → fill in Owner/Repo/Branch on the correct platform tab → **Save Settings** → **Retry** the failed sync |
 | `GitHub API error 401` | Token expired or invalid — create a new one, save it in the popup, then **Retry** |
 | `GitHub API error 403` / `404` | Token can't write to that repo — check it has **Contents: Read and write** on the repo, and that Owner/Repo/Branch are correct (use **Test Connection**) |
@@ -223,7 +231,19 @@ No build step and no dependencies. Load the folder with **Load unpacked** and ed
 npm test   # Node 22+, runs tests/*.test.js with Node's built-in test runner
 ```
 
-CI runs the same checks on every push and pull request. See [CONTRIBUTING.md](CONTRIBUTING.md) for the architecture and contribution guide.
+CI runs the same checks on every push and pull request.
+
+---
+
+## Contributing
+
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for the architecture, local setup and guidelines.
+
+## License
+
+Released under the [MIT License](LICENSE).
+
+---
 
 ## 🙋‍♂️ Author
 
